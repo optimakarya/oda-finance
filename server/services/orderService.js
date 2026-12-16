@@ -27,11 +27,24 @@ async function buildOrderRow(input, existing = null) {
   if (!Array.isArray(merged.items) && existing?.items_json) {
     merged.items = typeof existing.items_json === "string" ? JSON.parse(existing.items_json) : existing.items_json;
   }
-  // When editing an order, recompute fees unless explicitly supplied
-  if (existing && input.platform_or_cod_fee === undefined) delete merged.platform_or_cod_fee;
-  if (existing && input.estimated_net_payout === undefined && merged.parent_channel === "WHATSAPP") delete merged.estimated_net_payout;
-  if (existing && input.finance_status === undefined && input.delivery_status !== undefined) delete merged.finance_status;
-  if (existing && input.cs_commission === undefined && input.delivery_status !== undefined) delete merged.cs_commission;
+  // Recompute fees/payout ONLY when a field that feeds them actually changes in this edit.
+  // (Deleting them on every edit silently wiped manually-set Fee/Potongan and Est. Cair,
+  //  so editing any unrelated cell like "Pelanggan" reverted those columns to rule defaults.)
+  const changedInEdit = (...fields) =>
+    fields.some((f) => input[f] !== undefined && String(input[f]) !== String(existing?.[f] ?? ""));
+  const feeRuleChanged = changedInEdit("gross_amount", "payment_method", "aggregator", "channel_code");
+  const estRuleChanged = feeRuleChanged || changedInEdit("shipping_cost", "other_deductions");
+  if (existing && input.platform_or_cod_fee === undefined && feeRuleChanged) delete merged.platform_or_cod_fee;
+  if (existing && input.estimated_net_payout === undefined && merged.parent_channel === "WHATSAPP" && estRuleChanged) delete merged.estimated_net_payout;
+  // Only reset a manually-set Finance status / Komisi CS on a VOID transition (RTS/Cancelled), or
+  // when reverting out of one. Previously ANY delivery_status in the payload — even an unchanged one
+  // sent by the full edit modal — wiped them back to rule defaults, so unrelated edits lost data.
+  const newDeliv = String(input.delivery_status ?? "").toUpperCase();
+  const prevDeliv = String(existing?.delivery_status ?? "").toUpperCase();
+  const isVoidState = (s) => s === "RTS" || s === "CANCELLED";
+  const voidTransition = changedInEdit("delivery_status") && (isVoidState(newDeliv) !== isVoidState(prevDeliv));
+  if (existing && input.finance_status === undefined && voidTransition) delete merged.finance_status;
+  if (existing && input.cs_commission === undefined && voidTransition) delete merged.cs_commission;
 
   const fin = calculateOrderFinancials(merged, skus, settings);
   const row = {

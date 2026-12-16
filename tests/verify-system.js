@@ -156,6 +156,38 @@ async function run() {
     assert(backupStatus.recentOperations.length >= 5, "Sheets mirror queue must have processed all CRUD operations");
     console.log("   ✔ Edit/Delete, Audit Logs & Google Sheets Mirror Queue OK");
 
+    console.log("6. Testing Order-Edit Data Persistence & Ad-Slot Config Route...");
+    // 6a. Editing an unrelated cell must NOT wipe manually-set Fee/Potongan or Finance status
+    const persistOrder = await req("/orders", {
+      method: "POST",
+      cookie: ownerCookie,
+      body: {
+        external_order_id: "TEST-PERSIST-001",
+        order_date: today,
+        customer_name: "Persist Uji",
+        payment_method: "COD",
+        aggregator: "KiriminAja",
+        gross_amount: 79000,
+        shipping_cost: 14000,
+        items: [{ sku_code: "PEDAS_500G", qty: 1, bonus_type: "REGULAR" }]
+      }
+    });
+    assert.strictEqual(persistOrder.status, 201);
+    const pid = persistOrder.data.order.id;
+    await req(`/orders/${pid}`, { method: "PUT", cookie: ownerCookie, body: { platform_or_cod_fee: 9999, finance_status: "UNVERIFIED_TF" } });
+    const afterUnrelated = await req(`/orders/${pid}`, { method: "PUT", cookie: ownerCookie, body: { customer_name: "Persist Revisi" } });
+    assert.strictEqual(Number(afterUnrelated.data.order.platform_or_cod_fee), 9999, "Manual Fee must survive editing an unrelated field");
+    assert.strictEqual(afterUnrelated.data.order.finance_status, "UNVERIFIED_TF", "Manual Finance status must survive a non-VOID delivery change");
+    // Changing a feeding field must still recompute the fee (KiriminAja COD 3% of 100000)
+    const afterGross = await req(`/orders/${pid}`, { method: "PUT", cookie: ownerCookie, body: { gross_amount: 100000 } });
+    assert.strictEqual(Number(afterGross.data.order.platform_or_cod_fee), 3000, "Fee must recompute when gross_amount changes");
+
+    // 6b. /ad-spends/slot-config must not be captured by the "/ad-spends/:id" route
+    const slotCfg = await req("/ad-spends/slot-config", { method: "PUT", cookie: ownerCookie, body: { google_enabled: false } });
+    assert.strictEqual(slotCfg.status, 200, "slot-config must return 200, not an invalid uuid cast error");
+    assert.strictEqual(slotCfg.data.ad_daily_slots.google_enabled, false, "slot-config must persist the toggle");
+    console.log("   ✔ Order-Edit Persistence & Ad-Slot Config Route OK");
+
     console.log("\n✅ ALL AUTOMATED TESTS PASSED!");
   } finally {
     server.close();

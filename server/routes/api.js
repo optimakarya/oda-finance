@@ -370,16 +370,8 @@ router.post("/ad-spends", requirePermission("ads"), wrap(async (req, res) => {
   row.admin_code = req.user.username;
   res.status(201).json({ row: await createRecord("ad_spends", row, req.user, `Tambah biaya iklan ${row.platform} → ${row.target_channel} Rp${row.total_spend.toLocaleString("id-ID")}`) });
 }));
-router.put("/ad-spends/:id", requirePermission("ads"), wrap(async (req, res) => {
-  const row = await computeAdSpendRow(req.body || {});
-  await guardMetaDouble(row, req.params.id);
-  res.json({ row: await updateRecord("ad_spends", req.params.id, row, req.user) });
-}));
-router.delete("/ad-spends/:id", requirePermission("ads"), wrap(async (req, res) => {
-  await deleteRecord("ad_spends", req.params.id, req.user);
-  res.json({ success: true });
-}));
-
+// NOTE: must be registered BEFORE the "/ad-spends/:id" routes below,
+// otherwise Express matches "slot-config" as an :id param (invalid uuid error).
 router.put("/ad-spends/slot-config", requirePermission("ads"), wrap(async (req, res) => {
   const settings = await getSettingsMap();
   const nextCfg = {
@@ -400,6 +392,16 @@ router.put("/ad-spends/slot-config", requirePermission("ads"), wrap(async (req, 
     [JSON.stringify(nextCfg)]
   );
   res.json({ success: true, ad_daily_slots: nextCfg });
+}));
+
+router.put("/ad-spends/:id", requirePermission("ads"), wrap(async (req, res) => {
+  const row = await computeAdSpendRow(req.body || {});
+  await guardMetaDouble(row, req.params.id);
+  res.json({ row: await updateRecord("ad_spends", req.params.id, row, req.user) });
+}));
+router.delete("/ad-spends/:id", requirePermission("ads"), wrap(async (req, res) => {
+  await deleteRecord("ad_spends", req.params.id, req.user);
+  res.json({ success: true });
 }));
 
 function computeRtsRow(b) {
