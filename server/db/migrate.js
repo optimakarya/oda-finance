@@ -99,6 +99,32 @@ const DEFAULT_SKUS = [
   { code: "EKS_500G", variant: "Ekstra Pedas", size: "500g", kg: 0.5, price: 65000, hpp: 29000, pack: 1800 }
 ];
 
+// 5a. Privilege self-heal: ensure the connected role can actually use the tables.
+// aaPanel's PostgreSQL Manager often creates the DB/schema as `postgres`, while the app
+// connects as a different user -> "permission denied for table users_access".
+async function ensureSchemaPrivileges() {
+  try {
+    const who = (await query("SELECT current_user, session_user, current_database() AS db")).rows[0];
+    const { current_user: cu, db } = who || {};
+    try {
+      await query(`GRANT USAGE, CREATE ON SCHEMA public TO "${cu}"`);
+      await query(`GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO "${cu}"`);
+      await query(`GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO "${cu}"`);
+      await query(`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO "${cu}"`);
+      await query(`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO "${cu}"`);
+      console.log(`[DB] Hak akses skema diverifikasi untuk role "${cu}" di database "${db}".`);
+    } catch (grantErr) {
+      console.warn(`[DB] Tidak bisa memperbaiki hak akses otomatis (${grantErr.message}).`);
+      console.warn("[DB] Jika muncul 'permission denied for table ...', jalankan sebagai superuser (postgres):");
+      console.warn(`     GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO "${cu}";`);
+      console.warn(`     GRANT ALL PRIVILEGES ON ALL SEQUENCES IN SCHEMA public TO "${cu}";`);
+      console.warn(`     ALTER SCHEMA public OWNER TO "${cu}";   -- atau: ALTER TABLE ... OWNER TO "${cu}";`);
+    }
+  } catch (probeErr) {
+    console.warn(`[DB] Cek hak akses skema dilewati: ${probeErr.message}`);
+  }
+}
+
 async function migrateAndSeed() {
   const status = getDbStatus();
 
@@ -125,6 +151,11 @@ async function migrateAndSeed() {
   try {
     await query(`ALTER TABLE users_access ADD COLUMN IF NOT EXISTS custom_permissions JSONB`);
   } catch (_) {}
+
+  // 4b. Ensure the app's DB role has full privileges on the schema/tables it just used.
+  if (status.mode === "postgresql") {
+    await ensureSchemaPrivileges();
+  }
 
   // 1. Seed Channels
   for (const ch of DEFAULT_CHANNELS) {
