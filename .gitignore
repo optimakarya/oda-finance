@@ -23,3 +23,6 @@ Thumbs.db
 # Temporary files
 tmp/
 temp/
+
+# Folder salinan manual (duplikat proyek, jangan di-commit)
+Upload GitHub/
