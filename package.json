@@ -1,0 +1,26 @@
+{
+  "name": "oda-finance-profit-dashboard",
+  "version": "1.0.0",
+  "description": "ODA Multi-Channel Net Profit & Finance Sync Web Application (Direct PostgreSQL + Google Sheets Service Account Live Backup)",
+  "main": "server/server.js",
+  "scripts": {
+    "start": "node server/server.js",
+    "dev": "node --watch-path=server server/server.js",
+    "migrate": "node server/db/run-migrate.js",
+    "test": "node tests/verify-system.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "googleapis": "^144.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "multer": "^2.0.2",
+    "pg": "^8.13.3",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "pg-mem": "^3.0.5"
+  }
+}

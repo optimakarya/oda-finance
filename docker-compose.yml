@@ -1,0 +1,48 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: oda-finance-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${PGDATABASE:-oda_finance}
+      POSTGRES_USER: ${PGUSER:-oda_admin}
+      POSTGRES_PASSWORD: ${PGPASSWORD:-GantiPasswordPgKuat2026!}
+      TZ: Asia/Jakarta
+    volumes:
+      - oda_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PGUSER:-oda_admin} -d ${PGDATABASE:-oda_finance}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - oda_net
+
+  app:
+    build: .
+    container_name: oda-finance-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 3000
+      TZ: Asia/Jakarta
+      DATABASE_URL: postgresql://${PGUSER:-oda_admin}:${PGPASSWORD:-GantiPasswordPgKuat2026!}@postgres:5432/${PGDATABASE:-oda_finance}
+    ports:
+      # Default bind ke localhost agar diakses lewat Reverse Proxy HTTPS (Nginx / Caddy / Cloudflare).
+      # Jika ingin akses langsung lewat IP VPS: ubah menjadi "3000:3000"
+      - "${APP_BIND_HOST:-127.0.0.1}:${PORT:-3000}:3000"
+    networks:
+      - oda_net
+
+volumes:
+  oda_pgdata:
+
+networks:
+  oda_net:
+    driver: bridge

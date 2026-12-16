@@ -1,0 +1,25 @@
+
+# Dependencies
+node_modules/
+
+# Environment dan secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+logs/
+
+# Backup
+backups/
+*.sql
+*.sql.gz
+
+# Operating system
+.DS_Store
+Thumbs.db
+
+# Temporary files
+tmp/
+temp/

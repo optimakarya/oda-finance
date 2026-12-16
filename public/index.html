@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ODA — Profit & Finance Dashboard</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23D4A15C'/%3E%3Cstop offset='100%25' stop-color='%232FA8A4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='40' height='40' rx='11' fill='url(%23g)'/%3E%3Cpath d='M11 26V18M17 26V14M23 26V19M29 26V11' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/css/styles.css?v=20261216a" />
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+<div id="toasts"></div>
+
+<!-- LOGIN -->
+<div id="loginScreen">
+  <div class="login-bg" aria-hidden="true">
+    <span class="lg-orb lg-orb-1"></span>
+    <span class="lg-orb lg-orb-2"></span>
+    <span class="lg-orb lg-orb-3"></span>
+    <span class="lg-grid"></span>
+  </div>
+
+  <form id="loginForm" class="login-box login-glass" autocomplete="off" data-mode="otp">
+    <div class="login-brand lg-rise" style="--d:.05s">
+      <div class="brand-orb lg-logo">
+        <svg viewBox="0 0 40 40" width="28" height="28" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M9 28V20M16.5 28V14M24 28V18.5M31 28V10" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round"/>
+          <circle cx="31" cy="10" r="2.6" fill="#FFF3D6"/>
+        </svg>
+      </div>
+      <div>
+        <h1 class="display">ODA Finance</h1>
+        <p class="sub" style="margin:0">Multi-Channel Profit &amp; Finance Sync</p>
+      </div>
+    </div>
+
+    <div class="lg-welcome lg-rise" style="--d:.12s">
+      <b>Selamat datang kembali 👋</b>
+      <span>Masuk untuk memantau profit bersih seluruh channel Anda.</span>
+    </div>
+
+    <div class="lg-field lg-rise" style="--d:.18s">
+      <label for="loginUser">Username</label>
+      <div class="lg-input-wrap">
+        <span class="lg-ico">👤</span>
+        <input id="loginUser" placeholder="Masukkan username Anda" required autocomplete="username" />
+      </div>
+    </div>
+
+    <div class="lg-tabs lg-rise" style="--d:.24s" role="tablist">
+      <span class="lg-tab-indicator"></span>
+      <button type="button" class="lg-tab active" data-lg-mode="otp" role="tab">✈️ Kode OTP Telegram</button>
+      <button type="button" class="lg-tab" data-lg-mode="password" role="tab">🔑 Password</button>
+    </div>
+
+    <div class="lg-panels lg-rise" style="--d:.3s">
+      <!-- PANEL OTP (DEFAULT) -->
+      <div class="lg-panel active" data-lg-panel="otp">
+        <label for="loginOtp">Kode OTP 6 Digit</label>
+        <div class="lg-otp-row">
+          <div class="lg-input-wrap lg-otp-wrap">
+            <span class="lg-ico">🔐</span>
+            <input id="loginOtp" class="lg-otp-input" placeholder="••••••" inputmode="numeric" maxlength="6" autocomplete="one-time-code" />
+          </div>
+          <button type="button" id="btnRequestOtp" class="btn btn-secondary lg-otp-btn">📨 Kirim OTP</button>
+        </div>
+        <p class="hint lg-hint">Kode dikirim ke grup Telegram resmi tim &amp; berlaku 5 menit.</p>
+      </div>
+
+      <!-- PANEL PASSWORD -->
+      <div class="lg-panel" data-lg-panel="password">
+        <label for="loginPass">Password</label>
+        <div class="lg-input-wrap">
+          <span class="lg-ico">🔒</span>
+          <input id="loginPass" type="password" placeholder="Masukkan password" autocomplete="new-password" />
+          <button type="button" class="lg-eye" id="btnTogglePass" title="Tampilkan / sembunyikan password">👁️</button>
+        </div>
+      </div>
+    </div>
+
+    <button type="submit" class="btn btn-primary btn-block lg-submit lg-rise" style="--d:.36s" id="btnLogin">
+      <span>Masuk Dashboard</span><i class="lg-arrow">→</i>
+    </button>
+    <div id="loginMsg"></div>
+    <p class="hint lg-foot lg-rise" style="--d:.42s" id="loginDbHint"></p>
+    <p class="lg-secure lg-rise" style="--d:.46s">🛡️ Koneksi aman · Sesi otomatis berakhir 12 jam</p>
+  </form>
+</div>
+
+<!-- APP (TOP MENU BAR LAYOUT) -->
+<div id="app">
+  <header class="top-navbar">
+    <div class="top-navbar-inner">
+      <div class="brand">
+        <div class="brand-orb sm">
+          <svg viewBox="0 0 40 40" width="21" height="21" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M9 28V20M16.5 28V14M24 28V18.5M31 28V10" stroke="#FFFFFF" stroke-width="3.4" stroke-linecap="round"/>
+            <circle cx="31" cy="10" r="2.6" fill="#FFF3D6"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">ODA Finance</div>
+          <div class="brand-sub">Profit &amp; Sync</div>
+        </div>
+      </div>
+
+      <nav class="top-nav-links" id="navList"></nav>
+
+      <div class="top-nav-user">
+        <div id="userBadge" class="user-chip"></div>
+        <button class="icon-btn nav-settings-btn" id="btnSettingsTop" title="Master dan Pengaturan">⚙️</button>
+        <button class="icon-btn" id="btnTheme" title="Ganti tema">🌓</button>
+        <button class="icon-btn danger-icon" id="btnLogout" title="Keluar">⭕</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-container">
+    <div class="subbar anim-fade">
+      <div class="subbar-left">
+        <h1 class="display" id="pageTitle">Dashboard</h1>
+        <div class="status-group">
+          <span class="status-pill" id="dbPill"><span class="dot"></span> DB</span>
+          <span class="status-pill" id="sheetPill"><span class="dot"></span> Sheets</span>
+          <span class="status-pill" id="n8nPill"><span class="dot"></span> n8n</span>
+        </div>
+      </div>
+      <div class="subbar-right">
+        <select id="datePreset">
+          <option value="today">Hari ini</option>
+          <option value="yesterday">Kemarin</option>
+          <option value="last_7d" selected>7 hari</option>
+          <option value="last_30d">30 hari</option>
+          <option value="this_month">Bulan ini</option>
+          <option value="last_month">Bulan lalu</option>
+          <option value="custom">Custom</option>
+        </select>
+        <input type="date" id="dateSince" class="hidden" />
+        <input type="date" id="dateUntil" class="hidden" />
+        <button class="btn btn-secondary" id="btnRefresh" style="padding:7px 12px" title="Muat ulang">🔄 Refresh</button>
+      </div>
+    </div>
+
+    <div id="view" class="view-stage"></div>
+  </main>
+</div>
+
+<!-- UNIVERSAL MODAL -->
+<div class="modal-overlay" id="modal">
+  <div class="card modal anim-pop">
+    <div class="modal-head"><h2 class="display" id="modalTitle">Edit</h2><button class="icon-btn" id="modalClose">✕</button></div>
+    <div id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+
+<script src="/assets/js/app.js?v=20261216a"></script>
+<script src="/assets/js/pnl-view.js?v=20261215d"></script>
+<script src="/assets/js/operational-view.js?v=20261215d"></script>
+<script src="/assets/js/finance-view.js?v=20261215d"></script>
+<script src="/assets/js/meta-ads-view.js?v=20261215d"></script>
+<script>ODA.boot();</script>
+</body>
+</html>

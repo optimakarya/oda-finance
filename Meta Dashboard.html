@@ -1,0 +1,3521 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Meta Ads — Live Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+  :root {
+    /* DARK MODE */
+    --bg-dark: #0D1117; 
+    --surface-dark: #161B22; 
+    --border-dark: #30363D;
+    --text-dark: #E6EDF3; 
+    --muted-dark: #8B949E; 
+    --hover-bg-dark: #1C2128;
+    --adset-bg-dark: #0d1117;
+    --modal-overlay-dark: rgba(13,17,23,0.85);
+
+    /* LIGHT MODE */
+    --bg-light: #F0F2F5; 
+    --surface-light: #FFFFFF; 
+    --border-light: #DCDFE4;
+    --text-light: #1C1E21; 
+    --muted-light: #606770; 
+    --hover-bg-light: #F5F6F8;
+    --adset-bg-light: #FAFAFA;
+    --modal-overlay-light: rgba(0,0,0,0.5);
+
+    /* ACCENT COLORS */
+    --gold: #D4A15C; 
+    --gold-hover: #C5914C;
+    --teal: #4FBDBA; 
+    --coral: #E2725B; 
+    --dim: #8B949E;
+  }
+
+  body {
+    --bg: var(--bg-dark); 
+    --surface: var(--surface-dark); 
+    --border: var(--border-dark);
+    --text: var(--text-dark); 
+    --muted: var(--muted-dark); 
+    --hover-bg: var(--hover-bg-dark);
+    --adset-bg: var(--adset-bg-dark);
+    --modal-overlay: var(--modal-overlay-dark);
+  }
+
+  [data-theme="light"] body {
+    --bg: var(--bg-light); 
+    --surface: var(--surface-light); 
+    --border: var(--border-light);
+    --text: var(--text-light); 
+    --muted: var(--muted-light); 
+    --dim: var(--muted-light);
+    --hover-bg: var(--hover-bg-light);
+    --adset-bg: var(--adset-bg-light);
+    --modal-overlay: var(--modal-overlay-light);
+  }
+
+  *{box-sizing:border-box;}
+  
+  html, body { margin: 0; max-width: 100vw; overflow-x: hidden; }
+  body{background:var(--bg);color:var(--text);font-family:'Inter',system-ui,sans-serif; transition: background 0.3s ease, color 0.3s ease;}
+  .mono{font-family:'IBM Plex Mono',monospace;}
+  .display{font-family:'Space Grotesk',sans-serif;}
+  ::-webkit-scrollbar{height:8px;width:8px;}
+  ::-webkit-scrollbar-track{background:var(--bg);}
+  ::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px;}
+
+  #telegramScreen, #loginScreen, #pickerScreen {min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px;}
+  
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:12px; transition: background 0.3s ease, border-color 0.3s ease; box-shadow: 0 4px 12px rgba(0,0,0,0.03);}
+  .login-box{width:100%;max-width:420px;padding:24px;}
+  @media (min-width: 600px) { .login-box { padding:32px; } }
+  
+  .login-box h1{font-size:22px;margin:0 0 6px;display:flex;align-items:center;gap:8px;}
+  .login-box p.sub{color:var(--muted);font-size:13px;margin:0 0 24px; line-height:1.5;}
+  
+  label{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin-bottom:8px;font-family:'IBM Plex Mono',monospace; font-weight: 500;}
+  
+  input,select,textarea{width:100%;background:var(--surface);border:1px solid var(--border);color:var(--text);padding:12px 14px;border-radius:8px;font-size:14px;margin-bottom:16px;outline:none;font-family:'IBM Plex Mono',monospace; transition: all 0.2s ease;}
+  input:focus,select:focus,textarea:focus{border-color:var(--gold); box-shadow: 0 0 0 2px rgba(212,161,92,0.2);}
+  
+  button{cursor:pointer;font-family:'Space Grotesk',sans-serif;}
+  .btn-primary{width:100%;background:var(--gold);color:#fff;border:none;padding:12px;border-radius:8px;font-weight:600;font-size:14px;display:flex;align-items:center;justify-content:center;gap:8px; transition:background 0.2s;}
+  .btn-primary:hover:not(:disabled){background:var(--gold-hover);}
+  .btn-primary:disabled{opacity:.6; cursor:not-allowed;}
+  
+  .btn-secondary{width:100%;background:transparent;color:var(--teal);border:1px solid var(--teal);padding:11px 14px;border-radius:8px;font-weight:600;font-size:13px; transition:all 0.2s;}
+  .btn-secondary:hover{background:rgba(79,189,186,0.1);}
+  
+  .icon-btn{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:8px 10px;display:inline-flex;align-items:center;justify-content:center; cursor:pointer; color:var(--text); transition: all 0.2s ease; font-size: 14px;}
+  .icon-btn:hover{border-color:var(--muted); background: var(--hover-bg);}
+  
+  .error-box{display:flex;gap:8px;background:rgba(226,114,91,0.1);border:1px solid rgba(226,114,91,0.3);color:var(--coral);padding:12px;border-radius:8px;font-size:13px;margin-bottom:16px; line-height: 1.4;}
+  .success-box{display:flex;gap:8px;background:rgba(79,189,186,0.1);border:1px solid rgba(79,189,186,0.3);color:var(--teal);padding:12px;border-radius:8px;font-size:13px;margin-bottom:16px; line-height: 1.4;}
+  
+  .hint{font-size:11px;color:var(--dim);line-height:1.5;margin-top:4px;}
+  .hint code{font-family:'IBM Plex Mono',monospace; background: var(--hover-bg); padding: 2px 4px; border-radius: 4px;}
+
+  .input-btn-group { display: flex; gap: 12px; margin-bottom: 16px; align-items: stretch; }
+  .input-btn-group input { margin-bottom: 0; flex: 1; min-width: 0; }
+  .input-btn-group button { margin-bottom: 0; white-space: nowrap; width: auto; }
+  
+  /* Loading Spinner & Admin Glow */
+  .spinner { display: inline-block; width: 16px; height: 16px; border: 2px solid rgba(255,255,255,0.3); border-radius: 50%; border-top-color: #fff; animation: spin 1s ease-in-out infinite; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  
+  .admin-code-wrapper { position: relative; display: flex; align-items: center; margin-bottom: 16px;}
+  .admin-code-wrapper input { margin-bottom: 0; padding-right: 36px; }
+  .admin-code-wrapper .indicator { position: absolute; right: 12px; opacity: 0; color: var(--teal); font-weight: bold; font-size: 16px; transition: opacity 0.3s; pointer-events: none;}
+  .admin-code-wrapper.valid .indicator { opacity: 1; text-shadow: 0 0 10px var(--teal), 0 0 20px var(--teal); animation: blink-glow 1s infinite alternate; }
+  
+  /* Animation untuk indikator sukses di formulir */
+  @keyframes blink-glow { 0% { opacity: 0.5; } 100% { opacity: 1; text-shadow: 0 0 12px var(--teal); } }
+  .form-success-icon { opacity: 1; text-shadow: 0 0 10px var(--teal); animation: blink-glow 1s infinite alternate; color: var(--teal); font-size: 20px; font-weight: bold; }
+
+  /* Tab UI CSS */
+  .tabs-container { margin-bottom: 24px; overflow: hidden; }
+  .tabs-header { display: flex; overflow-x: auto; border-bottom: 1px solid var(--border); background: var(--surface); -webkit-overflow-scrolling: touch; }
+  .tabs-header::-webkit-scrollbar { display: none; }
+  .tab-btn { background: transparent; border: none; padding: 14px 20px; font-size: 13px; font-weight: 600; color: var(--muted); border-bottom: 2px solid transparent; white-space: nowrap; transition: all 0.2s; cursor: pointer; font-family: 'Space Grotesk', sans-serif;}
+  .tab-btn:hover { color: var(--text); background: var(--hover-bg); }
+  .tab-btn.active { color: var(--gold); border-bottom-color: var(--gold); background: rgba(212,161,92,0.05); }
+  .tab-pane { display: none; padding: 24px; background: var(--surface); }
+  .tab-pane.active { display: block; animation: fadeIn 0.3s ease; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+
+  /* Form Layout inside Tabs dengan Warna Berbeda per Kolom */
+  .form-grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
+  @media(min-width: 600px){ .form-grid { grid-template-columns: 1fr 1fr; } .form-grid.full { grid-column: span 2; } }
+  
+  .form-group { padding: 14px; border-radius: 8px; border: 1px solid var(--border); }
+  .form-group label { margin-bottom: 10px; font-size: 12px; display: flex; align-items: center; gap: 6px; }
+  .form-group input, .form-group select, .form-group textarea { margin-bottom: 0; background: var(--bg); }
+  
+  /* Pewarnaan Unik Setiap Kolom (Nth-Child) */
+  .form-group:nth-child(4n+1) { background-color: rgba(79,189,186,0.05); border-color: rgba(79,189,186,0.2); }
+  .form-group:nth-child(4n+2) { background-color: rgba(212,161,92,0.05); border-color: rgba(212,161,92,0.2); }
+  .form-group:nth-child(4n+3) { background-color: rgba(226,114,91,0.05); border-color: rgba(226,114,91,0.2); }
+  .form-group:nth-child(4n+4) { background-color: rgba(69,123,157,0.05); border-color: rgba(69,123,157,0.2); }
+  .form-group.admin-group { background: transparent; border-color: transparent; padding: 0; }
+  .form-group.admin-group label { display: block; }
+
+  /* UI Modern Radio & Checkbox */
+  .radio-group { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; font-family: 'Inter', sans-serif;}
+  .radio-group label, .checklist-item label { text-transform: none; font-family: 'Inter', sans-serif; display: flex; align-items: center; gap: 8px; color: var(--text); margin:0; cursor: pointer; font-size:13px; font-weight:500;}
+  
+  .radio-group input[type="radio"], .radio-group input[type="checkbox"], .checklist-item input[type="checkbox"] {
+    appearance: none; -webkit-appearance: none;
+    width: 18px; height: 18px; border: 2px solid var(--muted); border-radius: 50%;
+    display: inline-grid; place-content: center; margin: 0; transition: all 0.2s; cursor: pointer; background: var(--surface);
+  }
+  .radio-group input[type="checkbox"], .checklist-item input[type="checkbox"] { border-radius: 4px; }
+  
+  .radio-group input::before, .checklist-item input::before {
+    content: ""; width: 10px; height: 10px; border-radius: 50%; transform: scale(0);
+    transition: 0.2s transform ease-in-out; box-shadow: inset 1em 1em var(--gold); background: var(--gold);
+  }
+  .radio-group input[type="checkbox"]::before, .checklist-item input[type="checkbox"]::before { border-radius: 2px; }
+  
+  .radio-group input:checked, .checklist-item input:checked { border-color: var(--gold); background: rgba(212,161,92,0.1); }
+  .radio-group input:checked::before, .checklist-item input:checked::before { transform: scale(1); }
+
+  .realtime-preview { margin-bottom:16px; padding: 12px; border-radius: 8px; background: rgba(79,189,186,0.1); border: 1px solid rgba(79,189,186,0.3); color: var(--teal); font-family: 'IBM Plex Mono', monospace; font-size: 14px; font-weight: 600; display:flex; justify-content:space-between; align-items:center; }
+  .neon-red { color: #ff0055; text-shadow: 0 0 6px rgba(255, 0, 85, 0.9), 0 0 14px rgba(255, 0, 85, 0.5); font-weight: 700; }
+
+  /* WA Manual Image Radio Picker */
+  .wa-image-picker-container {
+    margin-bottom: 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.02);
+  }
+  .wa-image-picker-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .wa-image-picker-title {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+    color: var(--muted);
+    font-family: 'IBM Plex Mono', monospace;
+    font-weight: 500;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .wa-image-clear-btn {
+    background: rgba(226, 114, 91, 0.1);
+    border: 1px solid rgba(226, 114, 91, 0.3);
+    color: var(--coral);
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: 'Inter', sans-serif;
+    font-weight: 600;
+    display: none;
+    align-items: center;
+    gap: 4px;
+    transition: all 0.2s ease;
+  }
+  .wa-image-clear-btn:hover {
+    background: rgba(226, 114, 91, 0.2);
+    border-color: var(--coral);
+  }
+  .wa-image-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+  }
+  @media (min-width: 640px) {
+    .wa-image-grid {
+      grid-template-columns: repeat(4, 1fr);
+    }
+  }
+  .wa-image-card {
+    position: relative;
+    border: 2px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg);
+    padding: 10px 8px;
+    cursor: pointer;
+    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    text-align: center;
+    user-select: none;
+  }
+  .wa-image-card:hover {
+    border-color: var(--teal);
+    transform: translateY(-2px);
+    box-shadow: 0 4px 14px rgba(0,0,0,0.08);
+  }
+  .wa-image-card.selected {
+    border-color: var(--gold);
+    background: rgba(212, 161, 92, 0.08);
+    box-shadow: 0 0 0 2px rgba(212, 161, 92, 0.3);
+  }
+  .wa-image-card input[type="radio"] {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    cursor: pointer;
+    accent-color: var(--gold);
+    z-index: 2;
+  }
+  .wa-image-badge-selected {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    background: var(--gold);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 12px;
+    display: none;
+    align-items: center;
+    gap: 3px;
+    z-index: 2;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+  }
+  .wa-image-card.selected .wa-image-badge-selected {
+    display: inline-flex;
+  }
+  .wa-image-thumb-box {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--surface);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    border: 1px solid var(--border);
+  }
+  .wa-image-thumb-box img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    transition: transform 0.25s ease;
+  }
+  .wa-image-card:hover .wa-image-thumb-box img {
+    transform: scale(1.05);
+  }
+  .wa-image-card-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .wa-image-preview-link {
+    font-size: 11px;
+    color: var(--teal);
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    opacity: 0.85;
+    font-family: 'Inter', sans-serif;
+  }
+  .wa-image-preview-link:hover {
+    text-decoration: underline;
+    opacity: 1;
+  }
+
+  /* Toast Notification */
+  #toastContainer { position: fixed; bottom: 24px; right: 24px; z-index: 9999; display: flex; flex-direction: column; gap: 10px; }
+  .toast { padding: 14px 20px; border-radius: 8px; font-size: 14px; font-family: 'Inter', sans-serif; font-weight: 500; color: #fff; transform: translateX(120%); transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275); box-shadow: 0 4px 12px rgba(0,0,0,0.15); display: flex; align-items: center; gap: 8px; }
+  .toast.show { transform: translateX(0); }
+  .toast-success { background-color: #2E7D32; border: 1px solid #1B5E20; }
+  .toast-error { background-color: #C62828; border: 1px solid #B71C1C; }
+
+  .picker-box{width:100%;max-width:480px;padding:24px;}
+  .picker-box h1{font-size:20px;margin:0 0 4px;display:flex;align-items:center;gap:8px;}
+  .picker-box p.sub{color:var(--muted);font-size:13px;margin:0 0 20px;}
+  .acc-list{max-height:340px;overflow-y:auto;margin-bottom:16px;display:flex;flex-direction:column;gap:8px; padding-right:4px;}
+  .acc-item{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--bg);cursor:pointer;transition:border-color .15s;}
+  .acc-item:hover{border-color:var(--gold);}
+  .acc-item.checked{border-color:var(--gold);background:rgba(212,161,92,0.05);}
+  .acc-item .acc-body{flex:1;min-width:0;}
+  .acc-item .acc-name{font-family:'Inter',sans-serif;font-weight:500;font-size:13px;}
+  .acc-item .acc-sub{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--muted);margin-top:4px;}
+  .acc-item .acc-status{font-family:'IBM Plex Mono',monospace;font-size:10px;text-transform:uppercase;letter-spacing:.05em;padding:4px 8px;border-radius:20px;white-space:nowrap;}
+  .status-active{color:var(--teal);background:rgba(79,189,186,0.12);}
+  .status-inactive{color:var(--dim);background:rgba(139,148,158,0.15);}
+  .back-link{background:none;border:none;color:var(--muted);font-size:13px;font-family:'Inter',sans-serif;cursor:pointer;padding:0;margin-bottom:16px;display:inline-flex;align-items:center;gap:6px;}
+  
+  #app{display:none;max-width:1280px;margin:0 auto;padding:16px;}
+  @media(min-width: 768px) { #app { padding: 24px; } }
+  
+  /* Perbaikan Topbar Flex Layout */
+  .topbar { display: flex; flex-direction: column; gap: 16px; margin-bottom: 24px; align-items: stretch; }
+  @media(min-width: 1024px) { .topbar { flex-direction: row; justify-content: space-between; align-items: center; } }
+  .topbar-left { flex: 1 1 auto; display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .topbar-left > div { min-width: 0; flex: 1; }
+  .topbar-left h1 { font-size: 18px; margin: 0; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar-left p { font-size: 12px; color: var(--muted); margin: 4px 0 0; font-family: 'IBM Plex Mono', monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar-right { flex: 1 1 auto; display: flex; flex-wrap: wrap; gap: 12px; justify-content: flex-start; align-items: center; min-width: 0; }
+  @media(min-width: 1024px) { .topbar-right { justify-content: flex-end; } }
+  .topbar-right select { margin: 0; padding: 8px 12px; font-size: 13px; font-family: Inter, sans-serif; border-radius: 8px; width: auto; max-width: 100%; flex: 0 0 auto;}
+  .topbar-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .action-buttons { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .countdown-wrap{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);font-family:'IBM Plex Mono',monospace; padding: 0 4px;}
+
+  .grid-summary{display:grid;grid-template-columns:1fr;gap:16px;margin-bottom:20px;}
+  @media(min-width:768px){.grid-summary{grid-template-columns:1fr 1fr;}}
+  @media(min-width:1024px){.grid-summary{grid-template-columns:2fr 1fr 1fr;}}
+  
+  .hero-card{padding:20px;display:flex;flex-direction:column;justify-content:space-between;}
+  .hero-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;}
+  .hero-label{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-family:'IBM Plex Mono',monospace; font-weight:500;}
+  .live-badge{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--teal);font-family:'IBM Plex Mono',monospace; font-weight:600;}
+  .dot{position:relative;display:inline-flex;height:6px;width:6px;}
+  .dot .ping{position:absolute;display:inline-flex;height:100%;width:100%;border-radius:50%;background:var(--teal);opacity:.6;animation:ping 1.5s cubic-bezier(0,0,0.2,1) infinite;}
+  .dot .core{position:relative;display:inline-flex;height:100%;width:100%;border-radius:50%;background:var(--teal);}
+  @keyframes ping{75%,100%{transform:scale(2.5);opacity:0;}}
+  .hero-value{font-family:'IBM Plex Mono',monospace;font-size:36px;font-weight:600;color:var(--gold);letter-spacing:-0.02em; word-break: break-word;}
+  .hero-time{font-size:11px;color:var(--dim);margin-top:12px;}
+
+  .metric-card{padding:20px;display:flex;flex-direction:column;justify-content:space-between;transition:transform .2s ease, border-color .2s ease, box-shadow .2s ease;cursor:pointer;}
+  .metric-card:hover{transform:translateY(-2px);border-color:var(--gold);box-shadow:0 8px 24px rgba(0,0,0,0.06);}
+  .metric-head{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.05em;margin-bottom:12px;font-family:'IBM Plex Mono',monospace; font-weight:500;}
+  .metric-value{font-family:'IBM Plex Mono',monospace;font-size:24px;font-weight:600;transition:color .2s ease; word-break: break-word;}
+  .metric-sub{font-size:12px;margin-top:8px;}
+
+  .chart-header { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+  .chart-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  @media (min-width: 768px) { .chart-header { flex-direction: row; justify-content: space-between; align-items: center; } }
+  .chart-metric-list { display:flex; gap:12px; flex-wrap:wrap; margin-bottom:16px; padding:12px; background:var(--bg); border:1px solid var(--border); border-radius:8px; }
+  .chart-metric-list label { margin:0; display:flex; align-items:center; gap:6px; font-size: 11px; white-space: nowrap; cursor: pointer; text-transform:none;}
+  .chart-metric-list input[type="checkbox"] { margin: 0; width: auto; padding: 0; accent-color: var(--gold); }
+
+  .billing-card{padding:20px;margin-bottom:20px;}
+  .billing-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap: 12px;margin-bottom:20px;}
+  .billing-head h2{font-size:16px;margin:0;font-family:'Space Grotesk',sans-serif;font-weight:600;display:flex;align-items:center;gap:8px;}
+  .billing-grid{display:grid;grid-template-columns:1fr;gap:16px;}
+  @media(min-width:480px){.billing-grid{grid-template-columns:repeat(2,1fr);}}
+  @media(min-width:900px){.billing-grid{grid-template-columns:repeat(4,1fr);}}
+  .billing-stat-label{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-family:'IBM Plex Mono',monospace;margin-bottom:6px; font-weight:500;}
+  .billing-stat-value{font-family:'IBM Plex Mono',monospace;font-size:20px;font-weight:600; word-break: break-word;}
+  .billing-per-account{margin-top:20px;border-top:1px solid var(--border);padding-top:12px;font-size:12px;color:var(--muted);font-family:'IBM Plex Mono',monospace;}
+  .billing-per-account-row{display:flex;flex-wrap:wrap;justify-content:space-between;padding:6px 0; gap:8px;}
+
+  .section-label{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;font-family:'Space Grotesk',sans-serif;font-size:15px;font-weight:600;color:var(--text);margin:32px 0 16px; gap:8px;}
+  .section-label span{font-family:'IBM Plex Mono',monospace;font-size:10px;font-weight:500;text-transform:uppercase;letter-spacing:.05em;color:var(--dim);}
+  .grid-mini{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-bottom:24px;}
+  @media(min-width:768px){.grid-mini{grid-template-columns:repeat(4,1fr);}}
+  @media(min-width:1024px){.grid-mini{grid-template-columns:repeat(5,1fr);}}
+  .mini-card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px;cursor:pointer;transition:transform .2s ease, border-color .2s ease, box-shadow .2s ease, background .2s ease;position:relative;overflow:hidden;}
+  .mini-card:hover{transform:translateY(-2px);border-color:var(--gold);box-shadow:0 6px 16px rgba(0,0,0,0.05);}
+  .mini-card.active{border-color:var(--gold);background:rgba(212,161,92,0.05);}
+  .mini-card.active::before{content:"";position:absolute;top:0;left:0;right:0;height:3px;background:var(--gold);}
+  .mini-label{font-family:'IBM Plex Mono',monospace;font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin-bottom:8px;display:block; font-weight:500;}
+  .mini-value{font-family:'IBM Plex Mono',monospace;font-size:18px;font-weight:600;color:var(--text);}
+  .mini-card.active .mini-value{color:var(--gold);}
+
+  .filter-bar{display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;align-items:center;}
+  .filter-chip{padding:8px 16px;border-radius:24px;border:1px solid var(--border);background:var(--surface);font-size:12px;cursor:pointer;color:var(--muted);font-family:'IBM Plex Mono',monospace;transition:all .2s ease; font-weight:500;}
+  .filter-chip.active{background:var(--gold);color:#fff;border-color:var(--gold);font-weight:600; box-shadow: 0 2px 8px rgba(212,161,92,0.3);}
+  .filter-chip:hover:not(.active){border-color:var(--gold); color:var(--text);}
+
+  .table-card{overflow:hidden;}
+  .table-head{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--border); background: var(--surface);}
+  .table-head h2{font-size:15px;margin:0;font-family:'Space Grotesk',sans-serif;font-weight:600;}
+  .table-head span{font-size:12px;color:var(--muted);font-family:'IBM Plex Mono',monospace;}
+  .table-scroll{width: 100%; overflow-x:auto; -webkit-overflow-scrolling: touch; background: var(--surface);}
+  
+  table{width:100%;border-collapse:collapse;font-size:13px;}
+  th{padding:12px 16px;font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);cursor:pointer;user-select:none;white-space:nowrap;font-family:'IBM Plex Mono',monospace;border-bottom:1px solid var(--border);transition:color .2s ease; font-weight:600;}
+  th:hover{color:var(--text);}
+  th.active{color:var(--gold);}
+  th.left{text-align:left;}
+  th.right{text-align:right;}
+  td{padding:12px 16px;border-bottom:1px solid var(--border);font-family:'IBM Plex Mono',monospace;}
+  td.right{text-align:right;}
+  tbody tr{animation:rowFadeIn .4s ease; transition: background 0.2s ease;}
+  @keyframes rowFadeIn{from{opacity:0;transform:translateY(4px);} to{opacity:1;transform:translateY(0);}}
+  tr.camp-row:hover td{background:var(--hover-bg);}
+  .camp-name{font-family:'Inter',sans-serif;font-weight:500;white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis;display:inline-block;vertical-align:middle;}
+  .bar-bg{height:4px;border-radius:2px;background:var(--bg);margin-top:8px;overflow:hidden;width:100%; max-width:180px;}
+  .bar-fill{height:100%;background:var(--gold);border-radius:2px;}
+  .status-wrap{display:flex;align-items:center;gap:6px;font-size:11px;text-transform:uppercase;letter-spacing:.05em; font-weight:500;}
+  .footer-note{font-size:12px;text-align:center;color:var(--dim);margin-top:32px; line-height:1.5; padding: 0 16px;}
+  .expand-btn{background:var(--bg);border:1px solid var(--border);border-radius:4px;color:var(--text);cursor:pointer;font-size:12px;padding:4px 8px;margin-right:8px; transition: all 0.2s;}
+  .expand-btn:hover{color:var(--gold); border-color:var(--gold);}
+  
+  tr.adset-row td{background:var(--adset-bg);font-size:12px;color:var(--dim);}
+  tr.adset-row .adset-name{padding-left:12px;font-family:'Inter',sans-serif;}
+  tr.adset-row:hover td{background:var(--hover-bg);}
+  tr.adset-loading td{background:var(--adset-bg);color:var(--dim);font-size:12px;text-align:center;padding:16px;}
+
+  .toggle-switch{position:relative;display:inline-block;width:36px;height:20px;vertical-align:middle;}
+  .toggle-switch input{opacity:0;width:0;height:0;position:absolute;}
+  .toggle-slider{position:absolute;cursor:pointer;inset:0;background:var(--border);transition:.3s;border-radius:20px;}
+  .toggle-slider:before{content:"";position:absolute;height:14px;width:14px;left:3px;top:3px;background:#fff;transition:.3s;border-radius:50%; box-shadow: 0 1px 2px rgba(0,0,0,0.2);}
+  .toggle-switch input:checked + .toggle-slider{background:var(--teal);}
+  .toggle-switch input:checked + .toggle-slider:before{transform:translateX(16px);}
+  .toggle-switch input:disabled + .toggle-slider{opacity:.5;cursor:not-allowed;}
+
+  .modal-overlay{display:none;position:fixed;inset:0;background:var(--modal-overlay);backdrop-filter:blur(4px);align-items:flex-start;justify-content:center;z-index:50;padding:16px;overflow-y:auto; transition: background 0.3s;}
+  .modal-overlay.open{display:flex;}
+  .modal-box{width:100%;max-width:500px;padding:24px;margin:32px 0; background:var(--surface); border-radius:12px; border:1px solid var(--border); box-shadow: 0 12px 32px rgba(0,0,0,0.1);}
+  @media(min-width:600px){ .modal-box{padding:32px;} }
+  
+  .modal-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:24px;}
+  .modal-header h2{font-size:18px;margin:0;}
+  .modal-section{margin-bottom:24px;padding-bottom:24px;border-bottom:1px solid var(--border);}
+  .modal-section:last-of-type{border-bottom:none;padding-bottom:0;}
+  .modal-section-title{font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:14px;margin-bottom:12px;}
+  
+  .checklist-item{display:flex;align-items:center;gap:12px;padding:10px 14px;border:1px solid var(--border);border-radius:8px;background:var(--bg);cursor:pointer;font-size:13px;margin-bottom:8px; transition:all 0.2s;}
+  .checklist-item:hover{border-color:var(--gold);}
+  .checklist-scroll{max-height:220px;overflow-y:auto; padding-right:4px;}
+
+  form { transition: filter 0.4s ease; }
+  .form-blur { filter: blur(6px); pointer-events: none; }
+
+  @keyframes input-glow-blink {
+    0% {
+      border-color: var(--border);
+      box-shadow: none;
+    }
+    100% {
+      border-color: var(--gold);
+      box-shadow: 0 0 10px rgba(212, 161, 92, 0.6);
+    }
+  }
+  .input-filled {
+    animation: input-glow-blink 1.5s infinite alternate !important;
+  }
+  .input-error {
+    border-color: var(--coral) !important;
+    box-shadow: 0 0 8px rgba(226, 114, 91, 0.45) !important;
+  }
+</style>
+</head>
+<body>
+
+<div id="toastContainer"></div>
+
+<div id="telegramScreen">
+  <form id="telegramForm" class="card login-box" autocomplete="off">
+    <h1>🔐 <span class="display">Login Dashboard</span></h1>
+    <p class="sub">Silakan request dan masukkan kode verifikasi Telegram.</p>
+    <label for="tgCode">Kode Login</label>
+    <div class="input-btn-group">
+      <input type="password" id="tgCode" placeholder="Masukkan 6 digit" inputmode="numeric" autocomplete="new-password" />
+      <button type="button" id="requestCodeBtn" class="btn-secondary">📨 Request Kode</button>
+    </div>
+    <button type="submit" id="verifyCodeBtn" class="btn-primary" style="margin-bottom:16px; padding: 14px;">Masuk</button>
+    <div id="tgError" class="error-box" style="display:none;"></div>
+    <div id="tgSuccess" class="success-box" style="display:none;"></div>
+    <div style="margin-top:12px; margin-bottom:12px;">
+      <button type="button" id="toggleLoginSettingsBtn" class="btn-secondary" style="width:100%; padding:10px 14px; font-size:13px; display:flex; align-items:center; justify-content:center; gap:6px;"⚙️ Pengaturan Kredensial</button>
+    </div>
+    <div id="loginConfigFields" style="display:none; margin-top:16px; border-top:1px solid var(--border); padding-top:20px;">
+      <p class="hint" style="color:var(--coral); margin-bottom:16px;">⚠️ Membuka menu ini otomatis mengosongkan kredensial bawaan sistem. Wajib isi semua data.</p>
+      <label for="tgBotToken">Bot Token Baru</label>
+      <input type="password" id="tgBotToken" placeholder="Masukkan Bot Token Baru..." autocomplete="new-password" />
+      <label for="tgChatId">Chat ID Grup Baru</label>
+      <input type="text" id="tgChatId" placeholder="Masukkan Chat ID Baru..." />
+      <label for="accessTokenInput">Meta Access Token Baru</label>
+      <input type="password" id="accessTokenInput" placeholder="Masukkan Token Meta Ads Baru..." autocomplete="new-password" />
+    </div>
+    <p class="hint" style="margin-top:20px; text-align:center;">Seluruh kredensial diproses aman secara lokal pada storage browser Anda.</p>
+  </form>
+</div>
+
+<div id="pickerScreen">
+  <div class="card picker-box">
+    <button type="button" class="back-link" id="backToLoginBtn">← Kembali</button>
+    <h1>🗂 <span class="display">Pilih Akun Iklan</span></h1>
+    <p class="sub">Bisa pilih lebih dari satu — laporan akan digabung jadi satu dashboard.</p>
+    <div id="accError" class="error-box" style="display:none;"></div>
+    <div id="accList" class="acc-list"></div>
+    <button type="button" id="continueAccountsBtn" class="btn-primary" style="margin-top:8px;">Lanjutkan</button>
+  </div>
+</div>
+
+<div id="app">
+  <div class="topbar">
+    <div class="topbar-left">
+      <span style="color:var(--gold);font-size:24px;">📡</span>
+      <div>
+        <h1 id="accName" class="display">ODA</h1>
+        <p id="accMeta"></p>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <select id="resultEventPicker" title="Pilih event pixel yang dihitung sebagai Hasil">
+        <option value="__auto__">Otomatis (deteksi umum)</option>
+      </select>
+      <div class="topbar-controls">
+        <select id="datePresetApp">
+          <option value="today">Hari ini</option>
+          <option value="yesterday">Kemarin</option>
+          <option value="the_day_before_yesterday">Kemarin Lusa</option>
+          <option value="last_7d">7 hari terakhir</option>
+          <option value="last_14d">14 hari terakhir</option>
+          <option value="last_30d">30 hari terakhir</option>
+          <option value="this_month">Bulan ini</option>
+          <option value="maximum">Sepanjang waktu</option>
+          <option value="custom">Custom</option>
+        </select>
+        <select id="refreshSeconds">
+          <option value="30">30s</option>
+          <option value="60">1m</option>
+          <option value="300">5m</option>
+          <option value="0" selected>Manual</option>
+        </select>
+        <div class="action-buttons">
+          <button id="refreshBtn" class="icon-btn" title="Refresh sekarang">🔄</button>
+          <div class="countdown-wrap"><span id="countdownText">manual</span></div>
+          <button id="themeToggleBtn" class="icon-btn" title="Ganti Tema">🌓</button>
+          <button id="settingsBtn" class="icon-btn" title="Pengaturan">⚙️</button>
+          <button id="disconnectBtn" class="icon-btn" title="Logout" style="color:var(--coral); border-color:rgba(226,114,91,0.3);">⭕ Log Out</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="appError" class="error-box" style="display:none;"></div>
+
+  <div class="grid-summary" id="topSummaryGrid">
+    <div class="card hero-card">
+      <div class="hero-top">
+        <span class="hero-label">Total Spend</span>
+        <span class="live-badge"><span class="dot"><span class="ping"></span><span class="core"></span></span><span id="activeCount">LIVE</span></span>
+      </div>
+      <div class="hero-value" id="heroSpend">—</div>
+      <div class="hero-time" id="lastUpdated"></div>
+    </div>
+    <div class="card metric-card" data-field="conversions">
+      <div class="metric-head">🎯 Hasil</div>
+      <div class="metric-value" id="mConversions">0</div>
+      <div class="metric-sub" id="mRoas" style="color:var(--teal);"></div>
+    </div>
+    <div class="card metric-card" data-field="costPerResult">
+      <div class="metric-head">💵 Biaya / Hasil</div>
+      <div class="metric-value" id="mCostPerResult">—</div>
+      <div class="metric-sub" style="color:var(--teal);">Spend ÷ Hasil</div>
+    </div>
+  </div>
+
+  <div class="tabs-container card">
+    <div class="tabs-header">
+      <button type="button" class="tab-btn active" data-tab="tab-chart">📈 Grafik Performa</button>
+      <button type="button" class="tab-btn" data-tab="tab-wa">🤝 Closing WhatsApp</button>
+      <button type="button" class="tab-btn" data-tab="tab-wa-manual">💬 Kirim WhatsApp Manual</button>
+      <button type="button" class="tab-btn" data-tab="tab-mp">🛒 Penjualan Marketplace</button>
+      <button type="button" class="tab-btn" data-tab="tab-ads">📢 Biaya Iklan</button>
+      <button type="button" class="tab-btn" data-tab="tab-ret">📦 Paket Return</button>
+    </div>
+    <div class="tabs-body">
+      
+      <div id="tab-chart" class="tab-pane active">
+        <div class="chart-header">
+          <h2 class="display" style="margin:0; font-size:16px; font-weight:600;">Grafik Perbandingan Performa</h2>
+          <div class="chart-actions">
+            <input type="number" id="chartDaysInput" value="30" min="1" max="90" style="margin:0; width:75px; padding:8px; font-size:13px;" title="Rentang hari" />
+            <span style="font-size:12px; color:var(--muted);">Hari Terakhir</span>
+            <button type="button" id="loadChartBtn" class="btn-primary" style="width:auto; padding:8px 16px; font-size:13px; margin:0;">Muat Grafik</button>
+          </div>
+        </div>
+        <div class="chart-metric-list" id="chartMetricChecklist">
+          <label style="color:var(--gold); font-weight:600;"><input type="checkbox" value="spend" checked /> Spend</label>
+          <label style="color:var(--teal); font-weight:600;"><input type="checkbox" value="conversions" checked /> Hasil</label>
+          <label><input type="checkbox" value="ctr" /> CTR</label>
+          <label><input type="checkbox" value="cpm" /> CPM</label>
+          <label><input type="checkbox" value="cpc" /> CPC</label>
+          <label><input type="checkbox" value="impressions" /> Impressions</label>
+          <label><input type="checkbox" value="linkClicks" /> Clicks Link</label>
+          <label><input type="checkbox" value="lpvRatio" /> Rasio LPV</label>
+          <label><input type="checkbox" value="convRatio" /> Rasio Konversi</label>
+        </div>
+        <div style="position:relative; height:280px; width:100%;">
+          <canvas id="performanceChart"></canvas>
+        </div>
+        <p class="hint" style="text-align:center; margin-top:12px;">Grafik dinormalisasi (0-100%) agar perbandingan antar metrik seimbang. Arahkan kursor ke titik grafik untuk melihat nilai aslinya.</p>
+      </div>
+
+      <div id="tab-wa" class="tab-pane">
+        <h2 class="display" style="margin:0 0 16px; font-size:16px;">🤝 Form Closing WhatsApp</h2>
+
+        <div class="card" style="padding:16px; margin-bottom:20px; background:rgba(79,189,186,0.04); border:1px solid rgba(79,189,186,0.25); border-radius:10px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+            <span style="font-size:13px; color:var(--teal); font-weight:600; font-family:'Space Grotesk',sans-serif;">🤖 Smart AI Auto Fill Form (Tempel Chat WA)</span>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <button type="button" id="btnResetAiRaw" class="icon-btn" title="Hapus pesan/whatsapp pembeli" style="padding:4px 10px; font-size:12px; font-weight:500; color:var(--coral); border-color:rgba(226,114,91,0.3);">🗑️ Reset Pesan</button>
+              <button type="button" id="toggleAiModelBtn" class="icon-btn" title="Contoh Format Respons Webhook URL Kirim Data Form" style="padding:4px 10px; font-size:12px; font-weight:500;">📋 Contoh Respons</button>
+            </div>
+          </div>
+          
+          <div id="aiModelSelectGroup" style="display:none; margin-bottom:12px; padding:10px; background:var(--bg); border:1px solid var(--border); border-radius:8px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+              <span style="font-size:11px; font-weight:600; color:var(--teal);">📋 Contoh Format Respons Webhook URL Kirim Data Form:</span>
+              <button type="button" onclick="document.getElementById('aiModelSelectGroup').style.display='none'" class="icon-btn" style="padding:2px 6px; font-size:10px;" title="Tutup">✕ Tutup</button>
+            </div>
+            <pre style="margin:0; padding:8px 10px; font-size:10.5px; font-family:monospace; background:rgba(0,0,0,0.25); border:1px solid var(--border); border-radius:6px; color:var(--text); white-space:pre-wrap; word-break:break-all; max-height:130px; overflow-y:auto;">{
+  "status": "success",
+  "message": "Data chat WA berhasil diterima",
+  "data": {
+    "nama": "Suhartanto",
+    "whatsapp": "081337461756",
+    "nominal": 79000,
+    "transaksi": "COD"
+  }
+}</pre>
+          </div>
+
+          <textarea id="aiRawInput" rows="4" placeholder="Tempelkan pesan/chat WhatsApp pembeli di sini... (Contoh: Nama, Alamat, No HP, Pesanan, Nominal, COD, dll)" style="margin-bottom:12px; font-family:inherit; font-size:13px;"></textarea>
+          
+          <button type="button" id="btnAiParse" class="btn-secondary" style="width:100%; display:flex; align-items:center; justify-content:center; gap:8px; padding:12px; font-size:13px;">
+            ✨ Ekstrak &amp; Isi Form Otomatis
+          </button>
+
+          <div style="margin-top:12px;">
+            <label style="font-size:11px; font-weight:600; color:var(--muted); margin-bottom:4px; display:block;">Respons Webhook URL Kirim Data Form:</label>
+            <textarea id="aiWebhookResponse" rows="2" readonly placeholder="Respons webhook akan otomatis muncul di sini setelah ekstrak..." style="width:100%; height:46px; min-height:46px; font-size:11px; font-family:monospace; background:rgba(0,0,0,0.15); border:1px solid var(--border); border-radius:6px; color:var(--text); padding:6px 10px; resize:vertical; box-sizing:border-box;"></textarea>
+          </div>
+
+          <div id="aiError" class="error-box" style="display:none; margin-top:12px; margin-bottom:0;"></div>
+        </div>
+
+        <form id="formWa" onsubmit="event.preventDefault(); submitForm('formWa', 'CLOSING_WA', 'adminWa', 'btnSubmitWa');" autocomplete="off">
+          <div class="form-grid">
+            <div class="form-group">
+              <label>📅 Dari Tanggal</label>
+              <input type="date" name="tanggal_mulai" class="formDateToday" required />
+            </div>
+            <div class="form-group">
+              <label>📅 Sampai Tanggal</label>
+              <input type="date" name="tanggal_selesai" class="formDateToday" required />
+            </div>
+            <div class="form-group"><label>👤 Nama</label><input type="text" name="nama" required /></div>
+            <div class="form-group"><label>📱 WhatsApp</label><input type="text" name="whatsapp" required /></div>
+            <div class="form-group full"><label>🏠 Alamat</label><textarea name="alamat" rows="2" required></textarea></div>
+            <div class="form-group"><label>⚖️ Kilo</label><input type="number" step="0.1" name="kilo" required /></div>
+            <div class="form-group"><label>💰 Nominal Pembelian (Rp) <span style="color:var(--coral);" title="Wajib terisi">*</span></label><input type="text" inputmode="numeric" name="nominal" oninput="cleanRupiahInput(this)" placeholder="Wajib diisi (Contoh: 100000)" required /></div>
+            
+            <div class="form-group">
+              <label>🌶️ Varian Pedas Sedang</label>
+              <select name="varian_pedas_sedang">
+                <option value="0">0</option><option value="1">1</option><option value="2">2</option>
+                <option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>🧄 Varian Tidak Pedas</label>
+              <select name="varian_tidak_pedas">
+                <option value="0">0</option><option value="1">1</option><option value="2">2</option>
+                <option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>🔥 Varian Ekstra Pedas</label>
+              <select name="varian_ekstra_pedas">
+                <option value="0">0</option><option value="1">1</option><option value="2">2</option>
+                <option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option>
+              </select>
+            </div>
+            
+            <div class="form-group full">
+              <label>✨ Pilihan Tambahan</label>
+              <div class="radio-group">
+                <label><input type="checkbox" id="wa_ng" value="NG" /> NG</label>
+                <label><input type="checkbox" id="wa_bonus" value="BONUS" /> BONUS</label>
+                <label><input type="checkbox" id="wa_250" value="Kemasan 250 Gram" /> Kemasan 250 Gram</label>
+              </div>
+            </div>
+            
+            <div class="form-group">
+              <label>💳 Transaksi</label>
+              <div class="radio-group">
+                <label><input type="radio" name="transaksi" value="COD" required /> COD</label>
+                <label><input type="radio" name="transaksi" value="BANK TRANSFER" required /> BANK TRANSFER</label>
+              </div>
+            </div>
+            <div class="form-group">
+              <label>🚚 Aggregator</label>
+              <div class="radio-group">
+                <label><input type="radio" name="aggregator" value="KiriminAja" required /> KiriminAja</label>
+                <label><input type="radio" name="aggregator" value="KomShip" required /> KomShip</label>
+                <label><input type="radio" name="aggregator" value="Mengantar" required /> Mengantar</label>
+                <label><input type="radio" name="aggregator" value="Request" required /> Request</label>
+              </div>
+            </div>
+            
+            <div class="form-group admin-group full" style="margin-top: 10px;">
+              <label>🔑 Kode Admin</label>
+              <div class="admin-code-wrapper" style="max-width: 50%;">
+                <input type="password" id="adminWa" oninput="validateAdmin('adminWa')" placeholder="Ketik kode admin..." autocomplete="new-password" required />
+                <span class="indicator">✔</span>
+              </div>
+            </div>
+          </div>
+          <div style="display:flex; align-items:center; gap:16px; margin-top:16px;">
+            <button type="submit" id="btnSubmitWa" class="btn-primary" style="flex:1;">Kirim Data</button>
+            <div id="success-formWa" class="form-success-icon" style="display:none;">✔ Selesai</div>
+          </div>
+        </form>
+      </div>
+
+      <div id="tab-wa-manual" class="tab-pane">
+        <h2 class="display" style="margin:0 0 16px; font-size:16px;">💬 Kirim WhatsApp Manual</h2>
+        <p class="sub" style="margin-bottom:20px; font-size:13px; color:var(--muted);">Kirim pesan WhatsApp langsung ke nomor tujuan via Webhook (2. URL Kirim Data Form).</p>
+
+        <form id="formWaManual" onsubmit="event.preventDefault(); submitWaManual();" autocomplete="off">
+          <div class="form-grid">
+            <div class="form-group full">
+              <label>📱 Nomor WhatsApp <span style="color:var(--coral);" title="Wajib diisi">*</span></label>
+              <input type="text" name="whatsapp" id="manualWaNumber" placeholder="Contoh: 081234567890 atau 6281234567890" required />
+            </div>
+
+            <!-- Radio Button Pilihan Gambar -->
+            <div class="form-group full wa-image-picker-container">
+              <div class="wa-image-picker-header">
+                <label class="wa-image-picker-title">
+                  🖼️ Pilihan Lampiran Gambar <span style="font-size:11px; color:var(--muted); font-weight:normal; text-transform:none;">(Opsional - klik gambar untuk memilih/batal)</span>
+                </label>
+                <button type="button" id="btnResetWaImage" class="wa-image-clear-btn" onclick="clearSelectedWaImage()">
+                  ✕ Batal Pilih Gambar
+                </button>
+              </div>
+
+              <div class="wa-image-grid" id="waImageRadioGrid">
+                <!-- Gambar 1 -->
+                <div class="wa-image-card" onclick="toggleWaImageRadio(event, this)">
+                  <input type="radio" name="lampiran_gambar" value="https://drive.google.com/file/d/12rqhQd2gC63DL8ADVnaXoMsRO3mSK6u-/view?usp=drive_link" data-direct-url="https://lh3.googleusercontent.com/d/12rqhQd2gC63DL8ADVnaXoMsRO3mSK6u-" />
+                  <span class="wa-image-badge-selected">✓ Dipilih</span>
+                  <div class="wa-image-thumb-box">
+                    <img src="https://lh3.googleusercontent.com/d/12rqhQd2gC63DL8ADVnaXoMsRO3mSK6u-" alt="Gambar 1" referrerpolicy="no-referrer" loading="lazy" onerror="this.onerror=null; this.src='https://drive.google.com/thumbnail?id=12rqhQd2gC63DL8ADVnaXoMsRO3mSK6u-&sz=w500';" />
+                  </div>
+                  <div class="wa-image-card-label">Gambar 1</div>
+                  <a href="https://drive.google.com/file/d/12rqhQd2gC63DL8ADVnaXoMsRO3mSK6u-/view?usp=drive_link" target="_blank" rel="noopener noreferrer" class="wa-image-preview-link">Buka link ↗</a>
+                </div>
+
+                <!-- Gambar 2 -->
+                <div class="wa-image-card" onclick="toggleWaImageRadio(event, this)">
+                  <input type="radio" name="lampiran_gambar" value="https://drive.google.com/file/d/1UIa7OwxZ_3nwn30arzpxEqgVJfbLQqzO/view?usp=drive_link" data-direct-url="https://lh3.googleusercontent.com/d/1UIa7OwxZ_3nwn30arzpxEqgVJfbLQqzO" />
+                  <span class="wa-image-badge-selected">✓ Dipilih</span>
+                  <div class="wa-image-thumb-box">
+                    <img src="https://lh3.googleusercontent.com/d/1UIa7OwxZ_3nwn30arzpxEqgVJfbLQqzO" alt="Gambar 2" referrerpolicy="no-referrer" loading="lazy" onerror="this.onerror=null; this.src='https://drive.google.com/thumbnail?id=1UIa7OwxZ_3nwn30arzpxEqgVJfbLQqzO&sz=w500';" />
+                  </div>
+                  <div class="wa-image-card-label">Gambar 2</div>
+                  <a href="https://drive.google.com/file/d/1UIa7OwxZ_3nwn30arzpxEqgVJfbLQqzO/view?usp=drive_link" target="_blank" rel="noopener noreferrer" class="wa-image-preview-link">Buka link ↗</a>
+                </div>
+
+                <!-- Gambar 3 -->
+                <div class="wa-image-card" onclick="toggleWaImageRadio(event, this)">
+                  <input type="radio" name="lampiran_gambar" value="https://drive.google.com/file/d/1EMbaRYxzxJ7AyjaZOYe-tCm1UnwHPcbc/view?usp=drive_link" data-direct-url="https://lh3.googleusercontent.com/d/1EMbaRYxzxJ7AyjaZOYe-tCm1UnwHPcbc" />
+                  <span class="wa-image-badge-selected">✓ Dipilih</span>
+                  <div class="wa-image-thumb-box">
+                    <img src="https://lh3.googleusercontent.com/d/1EMbaRYxzxJ7AyjaZOYe-tCm1UnwHPcbc" alt="Gambar 3" referrerpolicy="no-referrer" loading="lazy" onerror="this.onerror=null; this.src='https://drive.google.com/thumbnail?id=1EMbaRYxzxJ7AyjaZOYe-tCm1UnwHPcbc&sz=w500';" />
+                  </div>
+                  <div class="wa-image-card-label">Gambar 3</div>
+                  <a href="https://drive.google.com/file/d/1EMbaRYxzxJ7AyjaZOYe-tCm1UnwHPcbc/view?usp=drive_link" target="_blank" rel="noopener noreferrer" class="wa-image-preview-link">Buka link ↗</a>
+                </div>
+
+                <!-- Gambar 4 -->
+                <div class="wa-image-card" onclick="toggleWaImageRadio(event, this)">
+                  <input type="radio" name="lampiran_gambar" value="https://drive.google.com/file/d/1JLA3WFdLXzCnKt5gCUSa9NwXvdBkMH64/view?usp=drive_link" data-direct-url="https://lh3.googleusercontent.com/d/1JLA3WFdLXzCnKt5gCUSa9NwXvdBkMH64" />
+                  <span class="wa-image-badge-selected">✓ Dipilih</span>
+                  <div class="wa-image-thumb-box">
+                    <img src="https://lh3.googleusercontent.com/d/1JLA3WFdLXzCnKt5gCUSa9NwXvdBkMH64" alt="Gambar 4" referrerpolicy="no-referrer" loading="lazy" onerror="this.onerror=null; this.src='https://drive.google.com/thumbnail?id=1JLA3WFdLXzCnKt5gCUSa9NwXvdBkMH64&sz=w500';" />
+                  </div>
+                  <div class="wa-image-card-label">Gambar 4</div>
+                  <a href="https://drive.google.com/file/d/1JLA3WFdLXzCnKt5gCUSa9NwXvdBkMH64/view?usp=drive_link" target="_blank" rel="noopener noreferrer" class="wa-image-preview-link">Buka link ↗</a>
+                </div>
+              </div>
+            </div>
+            
+            <div class="form-group full">
+              <label>💬 Text Pesan <span style="color:var(--coral);" title="Wajib diisi">*</span></label>
+              <textarea name="pesan" id="manualWaMessage" rows="5" placeholder="Tuliskan teks pesan WhatsApp di sini..." required style="font-family:inherit; font-size:13px; resize:vertical;"></textarea>
+            </div>
+          </div>
+
+          <div style="display:flex; align-items:center; gap:16px; margin-top:20px;">
+            <button type="submit" id="btnSubmitWaManual" class="btn-primary" style="flex:1; display:flex; align-items:center; justify-content:center; gap:8px; padding:12px 18px; font-size:14px;">
+              📲 Kirim Pesan WhatsApp
+            </button>
+            <div id="success-formWaManual" class="form-success-icon" style="display:none;">✔ Terkirim</div>
+          </div>
+
+          <div id="manualWaStatus" style="display:none; margin-top:16px; padding:12px 14px; font-size:12px; border-radius:8px; background:rgba(79,189,186,0.08); border:1px solid rgba(79,189,186,0.3); color:var(--text);"></div>
+        </form>
+      </div>
+
+      <div id="tab-mp" class="tab-pane">
+        <h2 class="display" style="margin:0 0 16px; font-size:16px;">🛒 Form Penjualan Harian Marketplace</h2>
+
+        <div class="card" style="padding:14px 16px; margin-bottom:20px; background:rgba(79,189,186,0.04); border:1px solid rgba(79,189,186,0.25); border-radius:10px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
+            <span style="font-size:13px; color:var(--teal); font-weight:600; font-family:'Space Grotesk',sans-serif;">⚡ Isi Otomatis Data Pesanan (Tempel Baris Data)</span>
+            <div style="display:flex; align-items:center; gap:8px;">
+              <button type="button" id="btnResetMpAutoFill" onclick="clearMpAutoFill()" class="icon-btn" title="Hapus teks tempelan" style="padding:4px 10px; font-size:12px; font-weight:500; color:var(--coral); border-color:rgba(226,114,91,0.3);">🗑️ Reset</button>
+              <button type="button" id="btnParseMpAutoFill" onclick="parseMpAutoFill(true)" class="icon-btn" title="Ekstrak & Isi Form Sekarang" style="padding:4px 10px; font-size:12px; font-weight:600; color:var(--teal); border-color:rgba(79,189,186,0.4);">✨ Isi Otomatis</button>
+            </div>
+          </div>
+          <textarea id="mpAutoFillInput" rows="2" placeholder="Tempel baris data: ID Pemesanan [Tab] Metode Pembayaran [Tab] Total Pembayaran [Tab] Subtotal Pesanan [Tab] Penghasilan Akhir&#10;Contoh: 261202TBGUQ4Q2	COD (Bayar di Tempat)	Rp40.500	Rp47.000	Rp39.705" style="margin-bottom:0; font-family:'IBM Plex Mono',monospace; font-size:12px; resize:vertical;"></textarea>
+          <div id="mpAutoFillStatus" style="display:none; margin-top:8px; padding:8px 10px; font-size:11.5px; border-radius:6px; line-height:1.45;"></div>
+        </div>
+
+        <form id="formMp" onsubmit="event.preventDefault(); submitForm('formMp', 'PENJUALAN_MARKETPLACE', 'adminMp', 'btnSubmitMp');" autocomplete="off">
+          <div class="form-grid">
+            <div class="form-group"><label>📅 Dari Tanggal</label><input type="date" name="tanggal_mulai" class="formDateToday" required /></div>
+            <div class="form-group"><label>📅 Sampai Tanggal</label><input type="date" name="tanggal_selesai" class="formDateToday" required /></div>
+            
+            <div class="form-group full">
+              <label>🏪 Marketplace</label>
+              <div class="radio-group">
+                <label><input type="radio" name="marketplace" value="Shopee" required /> Shopee</label>
+                <label><input type="radio" name="marketplace" value="Tiktok Shop" required /> Tiktok Shop</label>
+                <label><input type="radio" name="marketplace" value="Marketplace Lainnya" required /> Marketplace Lainnya</label>
+              </div>
+            </div>
+
+            <div class="form-group full">
+              <label>💳 Metode Pembayaran</label>
+              <div class="radio-group">
+                <label><input type="radio" name="transaksi" value="COD" required /> COD</label>
+                <label><input type="radio" name="transaksi" value="Online Payment" required /> Online Payment</label>
+              </div>
+            </div>
+
+            <div class="form-group full"><label>🆔 ID Pemesanan</label><input type="text" name="id_pemesanan" placeholder="Masukkan ID Pemesanan..." required /></div>
+
+            <div class="form-group full">
+              <label>📦 Varian Kemasan</label>
+              <div class="radio-group">
+                <label><input type="radio" name="kemasan_varian" value="auto" checked onchange="calculateMarketplace('varian')" /> Otomatis (Deteksi Sesuai Nominal)</label>
+                <label><input type="radio" name="kemasan_varian" value="250g" onchange="calculateMarketplace('varian')" /> 250 Gram (0.25 Kg/pack)</label>
+                <label><input type="radio" name="kemasan_varian" value="100g" onchange="calculateMarketplace('varian')" /> 100 Gram (0.1 Kg/pack)</label>
+              </div>
+            </div>
+
+            <div class="form-group"><label>💵 Pemasukan Kotor (Rp)</label><input type="text" inputmode="numeric" id="pemasukanKotor" name="pemasukan_kotor" oninput="cleanNumberInput(this); calculateMarketplace('kotor')" required /></div>
+            <div class="form-group"><label>📦 Kuantitas (Kg) <span id="kemasanHint" class="hint" style="font-size:11px; margin-left:4px;"></span></label><input type="number" step="0.01" id="packTerjual" name="pack" oninput="calculateMarketplace('pack')" placeholder="Contoh: 0.25 atau 0.5" required /></div>
+            <div class="form-group"><label>✂️ Potongan Aplikasi (Rp) <span class="hint">~15.75% + 1250</span></label><input type="text" inputmode="numeric" id="potonganMarketplace" name="potongan_Marketplace" oninput="cleanNumberInput(this); calculateMarketplace('potongan')" required /></div>
+            <div class="form-group"><label>💰 Estimasi Dana Cair (Rp) <span id="danaCairLabelPercent" class="neon-red" style="font-size:12px; margin-left:6px; display:none;"></span></label><input type="text" inputmode="numeric" id="estimasiDanaCair" name="estimasi_dana_cair" oninput="cleanNumberInput(this); calculateMarketplace('danaCair')" placeholder="Masukkan / ubah manual..." required /></div>
+            
+            <div class="form-group admin-group full" style="margin-top: 10px;">
+              <label>🔑 Kode Admin</label>
+              <div class="admin-code-wrapper" style="max-width: 50%;">
+                <input type="password" id="adminMp" oninput="validateAdmin('adminMp')" placeholder="Ketik kode admin..." autocomplete="new-password" required />
+                <span class="indicator">✔</span>
+              </div>
+            </div>
+          </div>
+          
+          <div class="realtime-preview" style="margin-top: 16px;">
+            <span>Estimasi Dana Cair: <span id="danaCairPercentDisplay" class="neon-red" style="font-size:13px; margin-left:6px;">(Potongan 0%)</span></span>
+            <span id="danaCairDisplay">Rp0</span>
+          </div>
+
+          <div style="display:flex; align-items:center; gap:16px;">
+            <button type="submit" id="btnSubmitMp" class="btn-primary" style="flex:1;">Kirim Data</button>
+            <div id="success-formMp" class="form-success-icon" style="display:none;">✔ Selesai</div>
+          </div>
+        </form>
+      </div>
+
+      <div id="tab-ads" class="tab-pane">
+        <h2 class="display" style="margin:0 0 20px; font-size:16px;">📢 Form Biaya Iklan</h2>
+        <form id="formAds" onsubmit="event.preventDefault(); submitForm('formAds', 'BIAYA_IKLAN', 'adminAds', 'btnSubmitAds');" autocomplete="off">
+          <div class="form-grid">
+            <div class="form-group"><label>📅 Tgl Mulai Iklan</label><input type="date" name="tanggal_mulai" class="formDateToday" required /></div>
+            <div class="form-group"><label>📅 Tgl Selesai Iklan</label><input type="date" name="tanggal_selesai" class="formDateToday" required /></div>
+            <div class="form-group full">
+              <label>📍 Penempatan Iklan</label>
+              <div class="radio-group">
+                <label><input type="radio" name="penempatan_iklan" value="Meta" required /> Meta</label>
+                <label><input type="radio" name="penempatan_iklan" value="Google" required /> Google</label>
+                <label><input type="radio" name="penempatan_iklan" value="Shopee" required /> Shopee</label>
+                <label><input type="radio" name="penempatan_iklan" value="Tiktok Shop" required /> Tiktok Shop</label>
+                <label><input type="radio" name="penempatan_iklan" value="Lainnya" required /> Lainnya</label>
+              </div>
+            </div>
+            <div class="form-group full"><label>💸 Total Biaya Iklan (Rp)</label><input type="text" inputmode="numeric" name="biaya_iklan" oninput="cleanRupiahInput(this)" placeholder="Contoh: 50000" required /></div>
+            
+            <div class="form-group admin-group full" style="margin-top: 10px;">
+              <label>🔑 Kode Admin</label>
+              <div class="admin-code-wrapper" style="max-width: 50%;">
+                <input type="password" id="adminAds" oninput="validateAdmin('adminAds')" placeholder="Ketik kode admin..." autocomplete="new-password" required />
+                <span class="indicator">✔</span>
+              </div>
+            </div>
+          </div>
+          <div style="display:flex; align-items:center; gap:16px; margin-top:16px;">
+            <button type="submit" id="btnSubmitAds" class="btn-primary" style="flex:1;">Kirim Data</button>
+            <div id="success-formAds" class="form-success-icon" style="display:none;">✔ Selesai</div>
+          </div>
+        </form>
+      </div>
+
+      <div id="tab-ret" class="tab-pane">
+        <h2 class="display" style="margin:0 0 20px; font-size:16px;">📦 Form Paket Return</h2>
+        <form id="formRet" onsubmit="event.preventDefault(); submitForm('formRet', 'PAKET_RETURN', 'adminRet', 'btnSubmitRet');" autocomplete="off">
+          <div class="form-grid">
+            <div class="form-group"><label>📅 Tgl Mulai</label><input type="date" name="tanggal_mulai" class="formDateToday" required /></div>
+            <div class="form-group"><label>📅 Tgl Selesai</label><input type="date" name="tanggal_selesai" class="formDateToday" required /></div>
+            <div class="form-group full">
+              <label>🏢 Penyedia Pengiriman</label>
+              <div class="radio-group">
+                <label><input type="radio" name="penyedia_pengiriman" value="KomShip" required /> KomShip</label>
+                <label><input type="radio" name="penyedia_pengiriman" value="KiriminAja" required /> KiriminAja</label>
+                <label><input type="radio" name="penyedia_pengiriman" value="Mengantar" required /> Mengantar</label>
+                <label><input type="radio" name="penyedia_pengiriman" value="Shopee" required /> Shopee</label>
+                <label><input type="radio" name="penyedia_pengiriman" value="Tiktok" required /> Tiktok</label>
+                <label><input type="radio" name="penyedia_pengiriman" value="Lincah" required /> Lincah</label>
+                <label><input type="radio" name="penyedia_pengiriman" value="Lainnya" required /> Lainnya</label>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label>🛵 Kurir Ekspedisi</label>
+              <select name="kurir" required>
+                <option value="" disabled selected>Pilih Kurir...</option>
+                <option value="IDEXPRESS">IDEXPRESS</option>
+                <option value="JNE">JNE</option>
+                <option value="SICEPAT">SICEPAT</option>
+                <option value="J&T">J&T</option>
+                <option value="AnterAja">AnterAja</option>
+                <option value="SPX">SPX</option>
+                <option value="POSind">POSind</option>
+                <option value="Ninja">Ninja</option>
+                <option value="SAP">SAP</option>
+                <option value="Tiki">Tiki</option>
+                <option value="Lion Parcel">Lion Parcel</option>
+                <option value="Pixel">Pixel</option>
+              </select>
+            </div>
+
+            <div class="form-group"><label>👤 Nama Pelanggan</label><input type="text" name="nama_pelanggan" required /></div>
+            <div class="form-group"><label>📱 Nomor WhatsApp</label><input type="text" name="whatsapp" required /></div>
+            <div class="form-group"><label>⚖️ Total Berat (Kg)</label><input type="number" step="0.1" name="berat" required /></div>
+            <div class="form-group"><label>📉 Lost Omzet (Rp)</label><input type="text" inputmode="numeric" name="lost_omzet" oninput="cleanRupiahInput(this)" placeholder="Masukkan nominal lost omzet..." required /></div>
+            
+            <div class="form-group full"><label>📝 Keterangan Evaluasi Return</label><textarea name="keterangan" rows="2" required></textarea></div>
+            
+            <div class="form-group admin-group full" style="margin-top: 10px;">
+              <label>🔑 Kode Admin</label>
+              <div class="admin-code-wrapper" style="max-width: 50%;">
+                <input type="password" id="adminRet" oninput="validateAdmin('adminRet')" placeholder="Ketik kode admin..." autocomplete="new-password" required />
+                <span class="indicator">✔</span>
+              </div>
+            </div>
+          </div>
+          <div style="display:flex; align-items:center; gap:16px; margin-top:16px;">
+            <button type="submit" id="btnSubmitRet" class="btn-primary" style="flex:1;">Kirim Data</button>
+            <div id="success-formRet" class="form-success-icon" style="display:none;">✔ Selesai</div>
+          </div>
+        </form>
+      </div>
+
+    </div>
+  </div>
+
+  <div id="adPerformanceSection">
+    <div id="showBillingContainer" style="margin-bottom:20px; text-align:right;">
+      <button type="button" class="btn-secondary" onclick="document.getElementById('billingCardSection').style.display='block'; document.getElementById('showBillingContainer').style.display='none';" style="width:auto; padding:8px 14px; margin:0;">🧾 Tampilkan Tagihan Iklan</button>
+    </div>
+
+    <div class="card billing-card" id="billingCardSection" style="display:none;">
+      <div class="billing-head">
+        <h2>🧾 Tagihan Iklan (Live Estimasi)</h2>
+        <div style="display:flex; align-items:center; gap:12px;">
+          <button type="button" class="icon-btn" onclick="document.getElementById('billingCardSection').style.display='none'; document.getElementById('showBillingContainer').style.display='block';" style="font-size:12px; padding:6px 10px;" title="Sembunyikan">✕ Tutup</button>
+        </div>
+      </div>
+      
+      <div class="billing-grid">
+        <div>
+          <div class="billing-stat-label" title="Dihitung otomatis dari tanggal 9 bulan ini/kemarin">Total Dibelanjakan (Siklus)</div>
+          <div class="billing-stat-value" id="billAmountSpent" style="color:var(--gold);">—</div>
+        </div>
+        <div>
+          <div class="billing-stat-label" title="Nilai yang belum menyentuh batas penagihan 12,5jt">Estimasi Tagihan Berjalan</div>
+          <div class="billing-stat-value" id="billEstimasi">—</div>
+        </div>
+        <div>
+          <div class="billing-stat-label" title="Nilai kelipatan 12,5jt yang sudah dipotong otomatis">Total Terbayar / Lunas</div>
+          <div class="billing-stat-value" id="billSudahDibayar" style="color:var(--teal);">—</div>
+        </div>
+        <div>
+          <div class="billing-stat-label">Jumlah Akun</div>
+          <div class="billing-stat-value" id="billAccountCount">—</div>
+        </div>
+      </div>
+      
+      <div id="billingThresholdInfo" style="margin-top:20px; padding:14px; background:rgba(212,161,92,0.06); border:1px solid rgba(212,161,92,0.2); border-radius:8px; font-size:12px; font-family:'IBM Plex Mono',monospace; color:var(--text); line-height: 1.5;">
+        —
+      </div>
+      <div class="billing-per-account" id="billPerAccount"></div>
+    </div>
+
+    <div class="section-label">Efisiensi &amp; Rasio Konversi <span>klik kartu untuk urutkan tabel</span></div>
+    <div class="grid-mini" id="miniGrid"></div>
+
+    <div class="filter-bar" id="statusFilterBar">
+      <span class="hint" style="margin:0 4px 0 0; font-weight: 500;">Filter:</span>
+    </div>
+
+    <div class="card table-card">
+      <div class="table-head">
+        <h2>Performa per Campaign</h2>
+        <span id="campCount">0 campaign</span>
+      </div>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr id="tableHeadRow"></tr>
+          </thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <p class="footer-note">Data diambil langsung dari Meta Marketing API menggunakan token kamu sendiri. Tidak ada data yang dikirim ke server manapun selain Meta &amp; Telegram.</p>
+</div>
+
+<div id="settingsOverlay" class="modal-overlay">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h2 class="display">⚙️ Pengaturan</h2>
+      <button type="button" id="closeSettingsBtn" class="icon-btn" title="Tutup">✕</button>
+    </div>
+
+    <div class="modal-section">
+      <div class="modal-section-title">Access Token Meta</div>
+      <input type="password" id="newAccessToken" placeholder="Masukkan token baru untuk mengganti..." autocomplete="new-password" />
+      <p class="hint" style="margin-top:-10px;">Kosongkan kalau tidak ingin mengganti token.</p>
+    </div>
+
+    <div class="modal-section">
+      <div class="modal-section-title">Token Gemini API</div>
+      <input type="password" id="geminiApiKeyInput" placeholder="Masukkan Token / API Key Gemini..." autocomplete="new-password" />
+      <p class="hint" style="margin-top:-10px;">Token default: <code>AIzaSyCZHIQS_TtfGqPPIIxIqmXbea6wCWq4nBQ</code></p>
+    </div>
+
+    <div class="modal-section">
+      <div class="modal-section-title">Webhook URL</div>
+      <label>1. URL Kirim Parameter Meta Token Saat Direload</label>
+      <input type="text" id="webhookUrlReloadInput" placeholder="https://n8n.domain.com/webhook/reload..." />
+      <label>2. URL Kirim Data Form</label>
+      <input type="text" id="webhookUrlFormInput" placeholder="https://n8n.domain.com/webhook/reload..." />
+    </div>
+
+    <div class="modal-section">
+      <div class="modal-section-title">Akun Iklan Ditampilkan</div>
+      <p class="hint" style="margin-top:0;">Seluruh akun ditampilkan. Otomatis tercentang <strong>hanya akun yang memiliki spending</strong> pada periode tanggal aktif saat ini.</p>
+      <div class="checklist-scroll" id="settingsAccList"></div>
+    </div>
+
+    <div class="modal-section">
+      <div class="modal-section-title">Metrik yang Ditampilkan (Tabel)</div>
+      <div id="metricChecklist" class="checklist-scroll"></div>
+    </div>
+
+    <div id="settingsError" class="error-box" style="display:none;"></div>
+    <button type="button" id="saveSettingsBtn" class="btn-primary">Simpan Pengaturan</button>
+  </div>
+</div>
+
+<div id="customDateOverlay" class="modal-overlay">
+  <div class="modal-box" style="max-width:350px;">
+    <div class="modal-header">
+      <h2 class="display">📅 Rentang Tanggal</h2>
+      <button type="button" id="closeCustomDateBtn" class="icon-btn" title="Batal">✕</button>
+    </div>
+    <div class="modal-section" style="border:none; padding-bottom:12px;">
+      <label>Dari (Since)</label>
+      <input type="date" id="customSinceDate" />
+      <label>Sampai (Until)</label>
+      <input type="date" id="customUntilDate" />
+    </div>
+    <button type="button" id="applyCustomDateBtn" class="btn-primary">Terapkan Tanggal</button>
+  </div>
+</div>
+
+<script>
+const API_VERSION = "v19.0";
+const CURRENCY_SYMBOLS = { USD:"$", IDR:"Rp", EUR:"€", GBP:"£", SGD:"S$", MYR:"RM", AUD:"A$" };
+const STORAGE_KEY = "meta_ads_dashboard_settings_v4"; 
+const BILLING_THRESHOLD = 12500000; // Rp 12.500.000
+
+const OPTIONAL_METRICS = [
+  {field:"impressions", label:"Impressions"},
+  {field:"cpm", label:"CPM"},
+  {field:"reach", label:"Reach"},
+  {field:"clicks", label:"Clicks (All)"},
+  {field:"linkClicks", label:"Link Clicks"},
+  {field:"ctr", label:"CTR"},
+  {field:"cpc", label:"CPC"},
+  {field:"frequency", label:"Frequency"},
+  {field:"landingPageViews", label:"Landing Page Views"},
+  {field:"addToCart", label:"Add to Cart (ATC)"},
+  {field:"addPaymentInfo", label:"Add Payment Info"},
+  {field:"lpvRatio", label:"Rasio LPV"},
+  {field:"convRatio", label:"Rasio Konversi"},
+  {field:"roas", label:"ROAS"},
+];
+
+const DEFAULT_VISIBLE = {impressions:true,cpm:true,reach:true,clicks:true,linkClicks:false,ctr:true,cpc:true,frequency:true,landingPageViews:false,addToCart:false,addPaymentInfo:false,lpvRatio:true,convRatio:true,roas:true};
+
+let state = {
+  theme: "light",
+  telegramVerified: false, 
+  tgBotToken: "5572695735:AAGuQsc7TF_JZjra_unmIUIGB2uYa2XPtPc", 
+  tgChatId: "-1002126985643", 
+  accessToken: "EAAJUpoegXJkBR19N7fYwhsCcIiUuF3xVMzhuhuiwCay4RgUAQP593eCWaOuBnVBotw3eNycmuDsXonhPlcW9YxlodrpanFj4NgPqVibW6paXSzM4nrU2GenxDZA8rkIE5f0vZCvuWZCCLYAqrgb1z79UmOZAtpGZAF9BZAxH3nyuAdEkrqT18533YPXBA72e5HVAZDZD",
+  webhookUrlReload: "https://n8n-78f029.app2.flaz.my.id/webhook/meta", // URL 1
+  webhookUrlForm: "https://n8n-78f029.app2.flaz.my.id/webhook/tracking-purchase",   // URL 2
+  pendingCode: null, pendingCodeExpiry: 0,
+  selectedAccountIds: ["3220573934825464"], 
+  datePreset: "last_7d", customSince: null, customUntil: null, 
+  refreshSeconds: 0,
+  campaigns: [], accountsInfo: [], billing: [], currency: "USD", lastUpdated: null,
+  secondsLeft: 0, sortField: "spend", sortDir: "desc",
+  refreshTimer: null, countdownTimer: null, adAccounts: [],
+  availableEvents: [], resultActionType: "add_payment_info", visibleColumns: {...DEFAULT_VISIBLE},
+  statusFilter: "spending", multiAccount: false, chartInitialLoaded: false,
+  geminiApiKey: "AIzaSyCZHIQS_TtfGqPPIIxIqmXbea6wCWq4nBQ", geminiModel: "gemini-2.5-flash",
+  lastAiWebhookResponse: "",
+  autoOpenedWaOnZeroSpend: false
+};
+
+let chartInstance = null;
+
+// ---------- Initialize Utilities ----------
+function setTodayDates() {
+  const today = new Date().toISOString().split('T')[0];
+  document.querySelectorAll('.formDateToday').forEach(input => { if(!input.value) input.value = today; });
+}
+document.addEventListener("DOMContentLoaded", setTodayDates);
+
+function showToast(msg, type='success') {
+  const container = document.getElementById("toastContainer");
+  const toast = document.createElement("div");
+  toast.className = `toast toast-${type}`;
+  toast.innerHTML = type === 'success' ? `✅ ${msg}` : `⚠️ ${msg}`;
+  container.appendChild(toast);
+  setTimeout(()=> toast.classList.add('show'), 10);
+  setTimeout(()=> {
+      toast.classList.remove('show');
+      setTimeout(()=> toast.remove(), 300);
+  }, 3000);
+}
+
+function validateAdmin(inputId) {
+  const el = document.getElementById(inputId);
+  const wrapper = el.parentElement;
+  const val = el.value.trim().toLowerCase();
+  if(val === 'ndy' || val === 'oda') {
+      wrapper.classList.add('valid');
+      return true;
+  } else {
+      wrapper.classList.remove('valid');
+      return false;
+  }
+}
+
+// ---------- Tab Logic ----------
+function switchTab(tabId) {
+  document.querySelectorAll('.tab-btn').forEach(b => {
+    b.classList.toggle('active', b.dataset.tab === tabId);
+  });
+  document.querySelectorAll('.tab-pane').forEach(p => {
+    p.classList.toggle('active', p.id === tabId);
+  });
+  if(tabId === 'tab-chart' && chartInstance) { chartInstance.resize(); }
+}
+
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.autoOpenedWaOnZeroSpend = false;
+    switchTab(btn.dataset.tab);
+  });
+});
+
+// ---------- Form Submit & Webhook Generic Handler ----------
+async function sendWebhook(payload, btnElement, formId) {
+  if(!state.webhookUrlForm) { showToast("URL Webhook Form belum diisi di Pengaturan!", "error"); return false; }
+  
+  const originalText = btnElement.textContent;
+  btnElement.disabled = true;
+  btnElement.innerHTML = `<span class="spinner"></span> Menyimpan...`;
+
+  try {
+      await fetch(state.webhookUrlForm, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+      });
+      showToast("Data berhasil dikirim!", "success");
+      
+      // Animasi ceklis berkedip khusus formulir tersebut
+      const successIcon = document.getElementById("success-" + formId);
+      if(successIcon) {
+          successIcon.style.display = "block";
+          setTimeout(() => { successIcon.style.display = "none"; }, 4000);
+      }
+      return true;
+  } catch(e) {
+      showToast("Gagal mengirim webhook. Cek koneksi / URL", "error");
+      return false;
+  } finally {
+      btnElement.disabled = false;
+      btnElement.innerHTML = originalText;
+  }
+}
+
+async function submitForm(formId, webhookType, adminCodeId, btnId) {
+  if(!validateAdmin(adminCodeId)) {
+      showToast("Kode Admin Salah! Form gagal dikirim.", "error");
+      return;
+  }
+  const form = document.getElementById(formId);
+  if (form && !form.checkValidity()) {
+      form.reportValidity();
+      return;
+  }
+  const formData = new FormData(form);
+  const data = Object.fromEntries(formData.entries());
+  
+  data.webhookType = webhookType;
+  data.timestamp = new Date().toISOString();
+  data.kode_admin = document.getElementById(adminCodeId)?.value || "";
+  
+  // Custom Handle Checkboxes for WA Form & Validasi Wajib Nominal
+  if(formId === 'formWa') {
+      data.pilihan_tambahan = [];
+      if(document.getElementById('wa_ng').checked) data.pilihan_tambahan.push('NG');
+      if(document.getElementById('wa_bonus').checked) data.pilihan_tambahan.push('BONUS');
+      if(document.getElementById('wa_250').checked) data.pilihan_tambahan.push('Kemasan 250 Gram');
+
+      const rawNom = String(data.nominal || "").replace(/[^0-9]/g, "");
+      const valNom = parseFloat(rawNom);
+      if(!rawNom || isNaN(valNom) || valNom <= 0) {
+          showToast("Nominal Pembelian (Rp) wajib terisi dan tidak boleh 0!", "error");
+          const nomInput = form.querySelector('[name="nominal"]');
+          if(nomInput) {
+              nomInput.focus();
+              nomInput.classList.add("input-error");
+              setTimeout(() => nomInput.classList.remove("input-error"), 3000);
+          }
+          return;
+      }
+      data.nominal = valNom;
+  }
+
+  // Custom Handle Estimasi Dana Cair for Marketplace Form
+  if(formId === 'formMp') {
+      const kotor = parseFloat(String(data.pemasukan_kotor || "").replace(/[^0-9]/g, "")) || 0;
+      const potongan = parseFloat(String(data.potongan_Marketplace || "").replace(/[^0-9]/g, "")) || 0;
+      const rawDanaCair = String(data.estimasi_dana_cair || "").replace(/[^0-9]/g, "");
+      const danaCairVal = (rawDanaCair !== "") ? parseFloat(rawDanaCair) : (kotor - potongan);
+      data.pemasukan_kotor = kotor;
+      data.potongan_Marketplace = potongan;
+      data.estimasi_dana_cair = danaCairVal;
+      data.estimasi_dana_cair_format = document.getElementById("danaCairDisplay")?.textContent || formatMoney(danaCairVal, "IDR");
+      data.potongan_aplikasi = potongan;
+      data.metode_pembayaran = data.transaksi || "";
+      if(data.pack !== undefined && data.pack !== null && data.pack !== "") {
+          data.pack = parseFloat(data.pack) || 0;
+          data.kuantitas_kg = data.pack;
+      }
+      const pct = kotor > 0 ? Number(((potongan / kotor) * 100).toFixed(1)) : 0;
+      data.persen_potongan_aplikasi = pct;
+      data.kemasan_varian = document.querySelector('input[name="kemasan_varian"]:checked')?.value || "auto";
+  }
+
+  if(formId === 'formAds' && data.biaya_iklan) {
+      data.biaya_iklan = parseFloat(String(data.biaya_iklan).replace(/[^0-9]/g, "")) || 0;
+  }
+
+  if(formId === 'formRet' && data.lost_omzet) {
+      data.lost_omzet = parseFloat(String(data.lost_omzet).replace(/[^0-9]/g, "")) || 0;
+  }
+
+  const btn = document.getElementById(btnId);
+  const success = await sendWebhook(data, btn, formId);
+  if(success) {
+      form.classList.add("form-blur");
+      setTimeout(() => {
+          const inputs = form.querySelectorAll("input, select, textarea");
+          inputs.forEach(input => {
+              if(input.id === adminCodeId) return;
+              if(input.type === "checkbox" || input.type === "radio") {
+                  input.checked = false;
+              } else {
+                  input.value = "";
+              }
+          });
+          setTodayDates();
+          if(formId === 'formMp') {
+              const cairDisplay = document.getElementById("danaCairDisplay");
+              if(cairDisplay) cairDisplay.textContent = "Rp0";
+              const percentDisplay = document.getElementById("danaCairPercentDisplay");
+              if(percentDisplay) percentDisplay.textContent = "(Potongan 0%)";
+              const labelPercent = document.getElementById("danaCairLabelPercent");
+              if(labelPercent) { labelPercent.textContent = ""; labelPercent.style.display = "none"; }
+              const kemasanHint = document.getElementById("kemasanHint");
+              if(kemasanHint) kemasanHint.textContent = "";
+              const autoRadio = document.querySelector('input[name="kemasan_varian"][value="auto"]');
+              if(autoRadio) autoRadio.checked = true;
+              const mpAutoInput = document.getElementById("mpAutoFillInput");
+              if(mpAutoInput) mpAutoInput.value = "";
+              const mpAutoStatus = document.getElementById("mpAutoFillStatus");
+              if(mpAutoStatus) { mpAutoStatus.style.display = "none"; mpAutoStatus.innerHTML = ""; }
+          }
+          refreshFormGlows();
+          form.classList.remove("form-blur");
+      }, 1000);
+  }
+}
+
+// ---------- Handler Pilihan Gambar & Kirim WhatsApp Manual ----------
+function toggleWaImageRadio(event, card) {
+  if (event.target.closest('.wa-image-preview-link')) return;
+
+  const radio = card.querySelector('input[type="radio"]');
+  if (!radio) return;
+
+  const wasAlreadySelected = card.classList.contains('selected');
+
+  if (event.target === radio) {
+    event.preventDefault();
+  }
+
+  if (wasAlreadySelected) {
+    // Jika sudah terpilih dan diklik lagi -> batalkan pilihan
+    radio.checked = false;
+    card.classList.remove('selected');
+  } else {
+    // Uncheck semua pilihan lain dan pilih kartu ini
+    document.querySelectorAll('.wa-image-card').forEach(c => {
+      c.classList.remove('selected');
+      const r = c.querySelector('input[type="radio"]');
+      if (r) r.checked = false;
+    });
+    radio.checked = true;
+    card.classList.add('selected');
+  }
+  updateWaImageClearBtn();
+}
+
+function clearSelectedWaImage() {
+  document.querySelectorAll('.wa-image-card').forEach(c => {
+    c.classList.remove('selected');
+    const r = c.querySelector('input[type="radio"]');
+    if (r) r.checked = false;
+  });
+  updateWaImageClearBtn();
+}
+
+function updateWaImageClearBtn() {
+  const anyChecked = !!document.querySelector('input[name="lampiran_gambar"]:checked');
+  const btn = document.getElementById('btnResetWaImage');
+  if (btn) btn.style.display = anyChecked ? 'inline-flex' : 'none';
+}
+
+async function submitWaManual() {
+  const numInput = document.getElementById("manualWaNumber");
+  const msgInput = document.getElementById("manualWaMessage");
+  const btn = document.getElementById("btnSubmitWaManual");
+  const statusBox = document.getElementById("manualWaStatus");
+  if (statusBox) statusBox.style.display = "none";
+
+  const rawWa = (numInput?.value || "").trim();
+  const rawMsg = (msgInput?.value || "").trim();
+
+  if (!rawWa) {
+    showToast("Nomor WhatsApp wajib diisi!", "error");
+    if (numInput) {
+      numInput.focus();
+      numInput.classList.add("input-error");
+      setTimeout(() => numInput.classList.remove("input-error"), 2500);
+    }
+    return;
+  }
+
+  if (!rawMsg) {
+    showToast("Text Pesan wajib diisi!", "error");
+    if (msgInput) {
+      msgInput.focus();
+      msgInput.classList.add("input-error");
+      setTimeout(() => msgInput.classList.remove("input-error"), 2500);
+    }
+    return;
+  }
+
+  let cleanWa = rawWa.replace(/[^0-9]/g, "");
+  let intlWa = cleanWa;
+  if (cleanWa.startsWith("0")) {
+    intlWa = "62" + cleanWa.substring(1);
+  } else if (!cleanWa.startsWith("62") && cleanWa.startsWith("8")) {
+    intlWa = "62" + cleanWa;
+  }
+
+  if (!state.webhookUrlForm) {
+    showToast("URL Webhook Form belum diisi di Pengaturan!", "error");
+    return;
+  }
+
+  const origBtnText = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = `<span class="spinner"></span> Mengirim Pesan WhatsApp...`;
+
+  const payload = {
+    webhookType: "KIRIM_WA_MANUAL",
+    source: "kirim_wa_manual",
+    timestamp: new Date().toISOString(),
+    nomor_whatsapp: cleanWa,
+    whatsapp: cleanWa,
+    whatsapp_intl: intlWa,
+    no_wa: cleanWa,
+    nomor: cleanWa,
+    phone: intlWa,
+    pesan: rawMsg,
+    text_pesan: rawMsg,
+    message: rawMsg,
+    text: rawMsg
+  };
+
+  // Lampiran Gambar (Hanya disertakan jika user memilih salah satu gambar)
+  const selectedImgRadio = document.querySelector('input[name="lampiran_gambar"]:checked');
+  if (selectedImgRadio && selectedImgRadio.value) {
+    const driveLink = selectedImgRadio.value;
+    const directUrl = selectedImgRadio.dataset.directUrl || driveLink;
+    payload.link_image = driveLink;
+    payload.image_url = driveLink;
+    payload.url_gambar = driveLink;
+    payload.image_link = driveLink;
+    payload.image = driveLink;
+    payload.direct_image_url = directUrl;
+    payload.media_url = directUrl;
+  }
+
+  try {
+    const resp = await fetch(state.webhookUrlForm, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    });
+
+    const rawResp = await resp.text();
+    let respSummary = "";
+    try {
+      const respJson = JSON.parse(rawResp);
+      respSummary = respJson.message || respJson.status || JSON.stringify(respJson);
+    } catch(_) {
+      respSummary = rawResp || `Status: ${resp.status} ${resp.statusText}`;
+    }
+
+    showToast("Pesan WhatsApp berhasil dikirim!", "success");
+
+    const successIcon = document.getElementById("success-formWaManual");
+    if (successIcon) {
+      successIcon.style.display = "block";
+      setTimeout(() => { successIcon.style.display = "none"; }, 4000);
+    }
+
+    if (statusBox) {
+      const imgInfo = (selectedImgRadio && selectedImgRadio.value) 
+        ? `<br><span style="font-size:11px; color:var(--teal);">🖼️ <strong>Lampiran:</strong> Gambar disertakan (<a href="${escapeHtml(selectedImgRadio.value)}" target="_blank" style="color:var(--teal); text-decoration:underline;">Buka Gambar</a>)</span>` 
+        : "";
+      statusBox.innerHTML = `✅ <strong>Terkirim ke Webhook:</strong> Pesan untuk <code>${cleanWa}</code> berhasil dikirim.${imgInfo}<br><span style="font-size:11px; opacity:0.85;">Respons: ${escapeHtml(respSummary)}</span>`;
+      statusBox.style.display = "block";
+    }
+
+    // Kosongkan pesan dan reset pilihan gambar setelah terkirim
+    if (msgInput) {
+      msgInput.value = "";
+      updateInputGlow(msgInput);
+    }
+    clearSelectedWaImage();
+
+  } catch(err) {
+    showToast("Gagal mengirim ke Webhook. Cek koneksi!", "error");
+    if (statusBox) {
+      statusBox.innerHTML = `⚠️ <strong>Gagal:</strong> ${escapeHtml(err.message)}`;
+      statusBox.style.display = "block";
+    }
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = origBtnText;
+  }
+}
+
+// ---------- Pembersihan Otomatis Tanda Titik & Karakter Non-Angka Pada Input Rupiah ----------
+function isRupiahInput(el) {
+  if (!el || el.tagName !== "INPUT") return false;
+  const name = el.name || "";
+  const id = el.id || "";
+  const rupiahNames = ["nominal", "biaya_iklan", "lost_omzet", "pemasukan_kotor", "potongan_Marketplace", "estimasi_dana_cair"];
+  const rupiahIds = ["pemasukanKotor", "potonganMarketplace", "estimasiDanaCair"];
+  return rupiahNames.includes(name) || rupiahIds.includes(id) || el.hasAttribute("data-rupiah");
+}
+
+function cleanRupiahInput(el) {
+  if (!el || typeof el.value !== "string") return;
+  // Hapus titik / pemisah ribuan atau karakter non-angka jika user mengetik atau menempelkan nilai
+  if (/[^0-9]/.test(el.value)) {
+    const selStart = el.selectionStart;
+    const valBefore = el.value;
+    let cleaned = valBefore.replace(/,00$/, "");
+    const nonDigitBefore = (valBefore.slice(0, selStart).match(/[^0-9]/g) || []).length;
+    cleaned = cleaned.replace(/[^0-9]/g, "");
+    el.value = cleaned;
+    if (selStart !== null && typeof el.setSelectionRange === "function") {
+      const newPos = Math.max(0, selStart - nonDigitBefore);
+      el.setSelectionRange(newPos, newPos);
+    }
+  }
+}
+const cleanNumberInput = cleanRupiahInput;
+
+function updatePotonganPercent(kotor, potongan) {
+  const percentDisplay = document.getElementById("danaCairPercentDisplay");
+  const labelPercent = document.getElementById("danaCairLabelPercent");
+  if (!percentDisplay && !labelPercent) return;
+
+  if (kotor > 0 && potongan >= 0) {
+    const pct = Number(((potongan / kotor) * 100).toFixed(1));
+    const textPreview = `(Potongan ${pct}%)`;
+    const textLabel = `(${pct}% potongan)`;
+    if (percentDisplay) {
+      percentDisplay.textContent = textPreview;
+      percentDisplay.style.display = "inline";
+    }
+    if (labelPercent) {
+      labelPercent.textContent = textLabel;
+      labelPercent.style.display = "inline";
+    }
+  } else {
+    if (percentDisplay) {
+      percentDisplay.textContent = "(Potongan 0%)";
+    }
+    if (labelPercent) {
+      labelPercent.textContent = "";
+      labelPercent.style.display = "none";
+    }
+  }
+}
+
+function getKgCalculation(kotor, variant) {
+  if (kotor <= 0) return { kg: "", hint: "" };
+
+  if (variant === "100g") {
+    // 100 Gram: Normal Rp17.000, Diskon Rp15.640 (~Rp16.000 per pack, 0.1 kg/pack)
+    const packs = Math.max(1, Math.round(kotor / 16000));
+    const kg = Number((packs * 0.1).toFixed(2));
+    return { kg: kg, hint: `(100g · ${packs} pack)` };
+  } else if (variant === "250g") {
+    // 250 Gram: Normal Rp27.000, Diskon Rp24.840 (~Rp25.000 per pack, 0.25 kg/pack)
+    const packs = Math.max(1, Math.round(kotor / 25000));
+    const kg = Number((packs * 0.25).toFixed(2));
+    return { kg: kg, hint: `(250g · ${packs} pack)` };
+  } else {
+    // Otomatis berdasarkan rentang harga Pemasukan Kotor:
+    // 1 pack 100g: ~Rp15.640 - Rp17.000 -> kotor < 21.000
+    // 1 pack 250g: ~Rp24.840 - Rp27.000 -> 21.000 <= kotor < 29.500
+    // 2 pack 100g: ~Rp31.280 - Rp34.000 -> 29.500 <= kotor < 41.000
+    // >= 41.000 -> didominasi kemasan 250g (2 pack = ~Rp50rb, 3 pack = ~Rp75rb, dst)
+    if (kotor < 21000) {
+      return { kg: 0.1, hint: "(Deteksi: 100g · 1 pack)" };
+    } else if (kotor < 29500) {
+      return { kg: 0.25, hint: "(Deteksi: 250g · 1 pack)" };
+    } else if (kotor < 41000) {
+      return { kg: 0.2, hint: "(Deteksi: 100g · 2 pack)" };
+    } else {
+      const packs = Math.max(1, Math.round(kotor / 25000));
+      const kg = Number((packs * 0.25).toFixed(2));
+      return { kg: kg, hint: `(Deteksi: 250g · ${packs} pack)` };
+    }
+  }
+}
+
+function calculateMarketplace(source) {
+  const kotorInput = document.getElementById("pemasukanKotor");
+  const packInput = document.getElementById("packTerjual");
+  const potonganInput = document.getElementById("potonganMarketplace");
+  const cairInput = document.getElementById("estimasiDanaCair");
+  const cairDisplay = document.getElementById("danaCairDisplay");
+  const kemasanHint = document.getElementById("kemasanHint");
+  const selectedVariant = document.querySelector('input[name="kemasan_varian"]:checked')?.value || "auto";
+
+  cleanNumberInput(kotorInput);
+  cleanNumberInput(potonganInput);
+  cleanNumberInput(cairInput);
+
+  const kotor = parseFloat(kotorInput.value) || 0;
+
+  if (source === 'danaCair' || document.activeElement === cairInput) {
+    if (cairInput.value === "") {
+      potonganInput.value = "";
+      cairDisplay.textContent = "Rp0";
+      updatePotonganPercent(0, 0);
+      return;
+    }
+    const currCair = parseFloat(cairInput.value) || 0;
+    const adjustedPotongan = kotor - currCair;
+    potonganInput.value = Math.round(adjustedPotongan);
+    cairDisplay.textContent = formatMoney(currCair, "IDR");
+    updatePotonganPercent(kotor, adjustedPotongan);
+  } else if (source === 'potongan' || document.activeElement === potonganInput) {
+    if (potonganInput.value === "") {
+      cairInput.value = "";
+      cairDisplay.textContent = "Rp0";
+      updatePotonganPercent(0, 0);
+      return;
+    }
+    const currPotongan = parseFloat(potonganInput.value) || 0;
+    const adjustedCair = kotor - currPotongan;
+    cairInput.value = Math.round(adjustedCair);
+    cairDisplay.textContent = formatMoney(adjustedCair, "IDR");
+    updatePotonganPercent(kotor, currPotongan);
+  } else {
+    if (kotorInput.value === "") {
+      packInput.value = "";
+      potonganInput.value = "";
+      cairInput.value = "";
+      cairDisplay.textContent = "Rp0";
+      updatePotonganPercent(0, 0);
+      if (kemasanHint) kemasanHint.textContent = "";
+      return;
+    }
+    if ((source === 'varian' || document.activeElement !== packInput) && kotor > 0) {
+      const res = getKgCalculation(kotor, selectedVariant);
+      packInput.value = res.kg;
+      if (kemasanHint) kemasanHint.textContent = res.hint;
+    }
+    if (source === 'varian' && cairInput.value !== "") {
+      return;
+    }
+    const defPotongan = Math.round((kotor * 0.1575) + 1250);
+    potonganInput.value = defPotongan;
+    const defCair = Math.round(kotor - defPotongan);
+    cairInput.value = defCair;
+    cairDisplay.textContent = formatMoney(defCair, "IDR");
+    updatePotonganPercent(kotor, defPotongan);
+  }
+}
+
+// ---------- Auto-Fill Form Penjualan Harian Marketplace ----------
+function parseMpCurrency(str) {
+  if (str === undefined || str === null) return null;
+  let s = String(str).trim();
+  if (!s) return null;
+  const isNegative = s.startsWith("-") || s.startsWith("(-");
+  // Hapus desimal ,00 di belakang jika ada (format Rupiah)
+  s = s.replace(/,\d{1,2}$/, "");
+  const digits = s.replace(/[^0-9]/g, "");
+  if (!digits) return null;
+  const val = parseInt(digits, 10);
+  return isNegative ? -val : val;
+}
+
+function clearMpAutoFill() {
+  const input = document.getElementById("mpAutoFillInput");
+  const status = document.getElementById("mpAutoFillStatus");
+  if (input) {
+    input.value = "";
+    input.focus();
+  }
+  if (status) {
+    status.style.display = "none";
+    status.innerHTML = "";
+  }
+}
+
+function parseMpAutoFill(showNotify = false) {
+  const inputEl = document.getElementById("mpAutoFillInput");
+  const statusEl = document.getElementById("mpAutoFillStatus");
+  const formMp = document.getElementById("formMp");
+  if (!inputEl || !formMp) return;
+
+  const rawText = inputEl.value.trim();
+  if (!rawText) {
+    if (statusEl) { statusEl.style.display = "none"; statusEl.innerHTML = ""; }
+    if (showNotify) showToast("Tempelkan data pesanan terlebih dahulu!", "error");
+    return;
+  }
+
+  // Ambil baris data (lewati baris header jika ikut tersalin)
+  const lines = rawText.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  let dataLine = "";
+  for (const line of lines) {
+    const low = line.toLowerCase();
+    const isHeader = (low.includes("id pemesanan") || low.includes("no. pesanan")) &&
+                     (low.includes("metode pembayaran") || low.includes("penghasilan akhir") || low.includes("subtotal"));
+    if (!isHeader) {
+      dataLine = line;
+      break;
+    }
+  }
+
+  if (!dataLine) {
+    if (statusEl) {
+      statusEl.style.background = "rgba(226,114,91,0.1)";
+      statusEl.style.border = "1px solid rgba(226,114,91,0.35)";
+      statusEl.style.color = "var(--coral)";
+      statusEl.innerHTML = "⚠️ Hanya baris judul/header yang terdeteksi. Tempelkan baris data pesanannya.";
+      statusEl.style.display = "block";
+    }
+    if (showNotify) showToast("Format data belum lengkap!", "error");
+    return;
+  }
+
+  let idPemesanan = "";
+  let metodePembayaran = "";
+  let totalPembayaran = null;
+  let subtotalPesanan = null;
+  let penghasilanAkhir = null;
+
+  // 1. Coba pisahkan dengan Tab (\t) - format standar copy-paste dari Shopee / Sheets / Excel
+  let cols = dataLine.split("\t").map(c => c.trim());
+  if (cols.length < 4) {
+    // 2. Fallback: pisahkan dengan 2+ spasi
+    const spaceCols = dataLine.split(/\s{2,}/).map(c => c.trim()).filter(Boolean);
+    if (spaceCols.length >= 4) cols = spaceCols;
+  }
+
+  if (cols.length >= 5) {
+    idPemesanan = cols[0];
+    metodePembayaran = cols[1];
+    totalPembayaran = parseMpCurrency(cols[2]);
+    subtotalPesanan = parseMpCurrency(cols[3]);
+    penghasilanAkhir = parseMpCurrency(cols[4]);
+  } else if (cols.length === 4) {
+    idPemesanan = cols[0];
+    metodePembayaran = cols[1];
+    subtotalPesanan = parseMpCurrency(cols[2]);
+    penghasilanAkhir = parseMpCurrency(cols[3]);
+  } else {
+    // 3. Fallback regex jika pemisah hanya spasi tunggal
+    const moneyRegex = /-?\s*Rp\.?\s*[\d.,]+|\b\d{1,3}(?:\.\d{3})+\b/gi;
+    const matches = [...dataLine.matchAll(moneyRegex)];
+    if (matches.length >= 2) {
+      const firstMoneyIdx = matches[0].index;
+      const prefix = dataLine.slice(0, firstMoneyIdx).trim();
+      const firstSpaceIdx = prefix.search(/\s+/);
+      if (firstSpaceIdx > 0) {
+        idPemesanan = prefix.slice(0, firstSpaceIdx).trim();
+        metodePembayaran = prefix.slice(firstSpaceIdx).trim();
+      } else {
+        idPemesanan = prefix;
+      }
+      const nums = matches.map(m => parseMpCurrency(m[0])).filter(v => v !== null);
+      if (nums.length >= 3) {
+        totalPembayaran = nums[nums.length - 3];
+        subtotalPesanan = nums[nums.length - 2];
+        penghasilanAkhir = nums[nums.length - 1];
+      } else if (nums.length === 2) {
+        subtotalPesanan = nums[0];
+        penghasilanAkhir = nums[1];
+      }
+    }
+  }
+
+  const kotorVal = (subtotalPesanan !== null && subtotalPesanan > 0) ? subtotalPesanan : totalPembayaran;
+
+  if (!idPemesanan || (kotorVal === null && penghasilanAkhir === null)) {
+    if (statusEl) {
+      statusEl.style.background = "rgba(226,114,91,0.1)";
+      statusEl.style.border = "1px solid rgba(226,114,91,0.35)";
+      statusEl.style.color = "var(--coral)";
+      statusEl.innerHTML = "⚠️ Format belum dikenali. Gunakan urutan: <code>ID Pemesanan [Tab] Metode Pembayaran [Tab] Total Pembayaran [Tab] Subtotal Pesanan [Tab] Penghasilan Akhir</code>";
+      statusEl.style.display = "block";
+    }
+    if (showNotify) showToast("Gagal membaca format data pesanan!", "error");
+    return;
+  }
+
+  // 1. Isi ID Pemesanan
+  const idInput = formMp.querySelector('input[name="id_pemesanan"]');
+  if (idInput) idInput.value = idPemesanan;
+
+  // 2. Deteksi & Pilih Metode Pembayaran (COD / Online Payment)
+  const metodeLower = (metodePembayaran || "").toLowerCase();
+  let detectedTrx = "";
+  if (/\bcod\b|bayar di tempat|cash on delivery/i.test(metodeLower)) {
+    const r = formMp.querySelector('input[name="transaksi"][value="COD"]');
+    if (r) { r.checked = true; detectedTrx = "COD"; }
+  } else if (metodeLower) {
+    const r = formMp.querySelector('input[name="transaksi"][value="Online Payment"]');
+    if (r) { r.checked = true; detectedTrx = "Online Payment"; }
+  }
+
+  // 3. Deteksi Marketplace Otomatis (Shopee / Tiktok Shop)
+  let detectedMp = "";
+  if (/shopee|spaylater|bayar di tempat/i.test(metodeLower) || /^\d{6}[A-Z0-9]{8}$/i.test(idPemesanan)) {
+    const r = formMp.querySelector('input[name="marketplace"][value="Shopee"]');
+    if (r) { r.checked = true; detectedMp = "Shopee"; }
+  } else if (/tiktok/i.test(metodeLower) || /^\d{15,20}$/.test(idPemesanan)) {
+    const r = formMp.querySelector('input[name="marketplace"][value="Tiktok Shop"]');
+    if (r) { r.checked = true; detectedMp = "Tiktok Shop"; }
+  }
+
+  // 4. Isi Pemasukan Kotor (Subtotal Pesanan) & Hitung Kuantitas Kg
+  const kotorInput = document.getElementById("pemasukanKotor");
+  const cairInput = document.getElementById("estimasiDanaCair");
+  const potonganInput = document.getElementById("potonganMarketplace");
+
+  if (kotorInput && kotorVal !== null) {
+    kotorInput.value = kotorVal;
+    calculateMarketplace('kotor');
+  }
+
+  // 5. Isi Estimasi Dana Cair (Penghasilan Akhir) & Hitung Potongan Aplikasi + % Neon Red
+  if (cairInput && penghasilanAkhir !== null) {
+    cairInput.value = penghasilanAkhir;
+    calculateMarketplace('danaCair');
+  }
+
+  refreshFormGlows();
+
+  // Tampilkan ringkasan hasil parsing
+  if (statusEl) {
+    const potonganVal = potonganInput ? (parseFloat(potonganInput.value) || 0) : 0;
+    const pct = (kotorVal && kotorVal > 0) ? ((potonganVal / kotorVal) * 100).toFixed(1) : "0";
+    const summaryParts = [
+      `<strong>ID:</strong> <code>${escapeHtml(idPemesanan)}</code>`,
+      detectedMp ? `<strong>${escapeHtml(detectedMp)}</strong>` : "",
+      detectedTrx ? `<strong>${escapeHtml(detectedTrx)}</strong>` : "",
+      kotorVal !== null ? `Kotor: <strong>${formatMoney(kotorVal, "IDR")}</strong>` : "",
+      penghasilanAkhir !== null ? `Cair: <strong>${formatMoney(penghasilanAkhir, "IDR")}</strong>` : "",
+      kotorVal !== null && penghasilanAkhir !== null ? `Potongan: <strong>${formatMoney(potonganVal, "IDR")} (${pct}%)</strong>` : ""
+    ].filter(Boolean);
+
+    const buyerInfo = totalPembayaran !== null ? ` <span style="opacity:0.75;">(Dibayar Pembeli: ${formatMoney(totalPembayaran, "IDR")})</span>` : "";
+
+    statusEl.style.background = "rgba(79,189,186,0.1)";
+    statusEl.style.border = "1px solid rgba(79,189,186,0.35)";
+    statusEl.style.color = "var(--text)";
+    statusEl.innerHTML = `✅ <strong>Form terisi otomatis:</strong> ${summaryParts.join(" · ")}${buyerInfo}`;
+    statusEl.style.display = "block";
+  }
+
+  if (showNotify) {
+    showToast("Data pesanan marketplace berhasil diisi otomatis!", "success");
+  }
+}
+
+const mpAutoFillEl = document.getElementById("mpAutoFillInput");
+if (mpAutoFillEl) {
+  let mpAutoTimer = null;
+  let mpSkipNextInput = false;
+  mpAutoFillEl.addEventListener("paste", () => {
+    clearTimeout(mpAutoTimer);
+    mpSkipNextInput = true;
+    setTimeout(() => {
+      parseMpAutoFill(true);
+      setTimeout(() => { mpSkipNextInput = false; }, 100);
+    }, 20);
+  });
+  mpAutoFillEl.addEventListener("input", () => {
+    if (mpSkipNextInput) return;
+    clearTimeout(mpAutoTimer);
+    mpAutoTimer = setTimeout(() => {
+      if (mpAutoFillEl.value.trim() === "") {
+        const st = document.getElementById("mpAutoFillStatus");
+        if (st) { st.style.display = "none"; st.innerHTML = ""; }
+      } else {
+        parseMpAutoFill(false);
+      }
+    }, 250);
+  });
+}
+
+['pemasukanKotor', 'potonganMarketplace', 'estimasiDanaCair'].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) {
+    el.addEventListener('paste', () => {
+      setTimeout(() => {
+        cleanNumberInput(el);
+        calculateMarketplace(id === 'estimasiDanaCair' ? 'danaCair' : (id === 'potonganMarketplace' ? 'potongan' : 'kotor'));
+      }, 0);
+    });
+  }
+});
+const packEl = document.getElementById('packTerjual');
+if (packEl) {
+  packEl.addEventListener('paste', () => {
+    setTimeout(() => { calculateMarketplace('pack'); }, 0);
+  });
+}
+
+// ---------- Logika Tanggal Tagihan Siklus 9 ----------
+function getBillingDateRange() {
+  const today = new Date();
+  let startYear = today.getFullYear();
+  let startMonth = today.getMonth(); 
+  if (today.getDate() < 9) {
+    startMonth -= 1;
+    if (startMonth < 0) { startMonth = 11; startYear -= 1; }
+  }
+  const pad = (n) => String(n).padStart(2, '0');
+  const since = `${startYear}-${pad(startMonth + 1)}-09`;
+  const until = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+  return { since, until };
+}
+
+// ---------- Persistence ----------
+function loadSettings(){
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if(!raw) return;
+    const saved = JSON.parse(raw);
+    state.theme = saved.theme || state.theme;
+    state.tgBotToken = saved.tgBotToken || state.tgBotToken;
+    state.tgChatId = saved.tgChatId || state.tgChatId;
+    state.accessToken = saved.accessToken || state.accessToken;
+    state.webhookUrlReload = saved.webhookUrlReload || saved.webhookUrl || "https://n8n-78f029.app2.flaz.my.id/webhook/meta"; 
+    state.webhookUrlForm = saved.webhookUrlForm || saved.webhookUrl || "https://n8n-78f029.app2.flaz.my.id/webhook/tracking-purchase";
+    state.selectedAccountIds = saved.selectedAccountIds || ["3220573934825464"];
+    state.datePreset = saved.datePreset || "last_7d";
+    state.customSince = saved.customSince || null;
+    state.customUntil = saved.customUntil || null;
+    state.refreshSeconds = (saved.refreshSeconds !== undefined && saved.refreshSeconds !== 60) ? saved.refreshSeconds : 0;
+    state.resultActionType = saved.resultActionType || "add_payment_info";
+    state.visibleColumns = { ...DEFAULT_VISIBLE, ...(saved.visibleColumns || {}) };
+    state.statusFilter = saved.statusFilter || "spending";
+    state.geminiApiKey = (saved.geminiApiKey && saved.geminiApiKey !== "iZatokengemini") ? saved.geminiApiKey : "AIzaSyCZHIQS_TtfGqPPIIxIqmXbea6wCWq4nBQ";
+    state.geminiModel = saved.geminiModel || "gemini-2.5-flash";
+    if (saved.lastAiWebhookResponse !== undefined) state.lastAiWebhookResponse = saved.lastAiWebhookResponse;
+  } catch(e) { }
+}
+function saveSettings(){
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      theme: state.theme, tgBotToken: state.tgBotToken, tgChatId: state.tgChatId, accessToken: state.accessToken,
+      webhookUrlReload: state.webhookUrlReload, webhookUrlForm: state.webhookUrlForm,
+      selectedAccountIds: state.selectedAccountIds, datePreset: state.datePreset, 
+      customSince: state.customSince, customUntil: state.customUntil,
+      refreshSeconds: state.refreshSeconds, resultActionType: state.resultActionType,
+      visibleColumns: state.visibleColumns, statusFilter: state.statusFilter,
+      geminiApiKey: state.geminiApiKey, geminiModel: state.geminiModel,
+      lastAiWebhookResponse: state.lastAiWebhookResponse
+    }));
+  } catch(e) { }
+}
+
+// ---------- Theme Logic ----------
+function toggleTheme() {
+  state.theme = state.theme === "light" ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", state.theme);
+  saveSettings();
+  applyChartTheme();
+}
+function applyChartTheme() {
+  if(chartInstance) {
+    const gridColor = getComputedStyle(document.body).getPropertyValue('--border').trim();
+    const textColor = getComputedStyle(document.body).getPropertyValue('--muted').trim();
+    const labelColor = getComputedStyle(document.body).getPropertyValue('--text').trim();
+    chartInstance.options.scales.x.grid.color = gridColor;
+    chartInstance.options.scales.y.grid.color = gridColor;
+    chartInstance.options.scales.x.ticks.color = textColor;
+    chartInstance.options.scales.y.ticks.color = textColor;
+    chartInstance.options.plugins.legend.labels.color = labelColor;
+    chartInstance.update();
+  }
+}
+
+// ---------- Screen management ----------
+function showScreen(name){
+  document.getElementById("telegramScreen").style.display = name === "telegram" ? "flex" : "none";
+  document.getElementById("pickerScreen").style.display = name === "picker" ? "flex" : "none";
+  document.getElementById("app").style.display = name === "app" ? "block" : "none";
+  if (name === "app") {
+    if (document.getElementById("accName")?.textContent === "ODA") startOdaClock();
+  } else {
+    stopOdaClock();
+  }
+}
+
+document.getElementById("toggleLoginSettingsBtn").addEventListener("click", function() {
+  const fieldsDiv = document.getElementById("loginConfigFields");
+  const btn = document.getElementById("toggleLoginSettingsBtn");
+  if(fieldsDiv.style.display === "none" || !fieldsDiv.style.display) {
+    fieldsDiv.style.display = "block";
+    btn.textContent = "🔼 Sembunyikan Pengaturan Kredensial";
+    document.getElementById("tgBotToken").value = "";
+    document.getElementById("tgChatId").value = "";
+    document.getElementById("accessTokenInput").value = "";
+    state.tgBotToken = ""; state.tgChatId = ""; state.accessToken = ""; state.selectedAccountIds = ["3220573934825464"];
+  } else {
+    fieldsDiv.style.display = "none";
+    btn.textContent = "⚙️ Pengaturan Kredensial";
+  }
+});
+
+// ---------- Telegram OTP ----------
+function generateCode(){ return String(Math.floor(100000 + Math.random() * 900000)); }
+async function requestTelegramCode(){
+  hideError("tgError"); hideError("tgSuccess");
+  const fieldsDiv = document.getElementById("loginConfigFields");
+  if(fieldsDiv.style.display === "block") {
+    const customBot = document.getElementById("tgBotToken").value.trim();
+    const customChat = document.getElementById("tgChatId").value.trim();
+    const customMeta = document.getElementById("accessTokenInput").value.trim();
+    if(!customBot || !customChat || !customMeta) { showError("tgError", "Wajib mengisi seluruh field."); return; }
+    state.tgBotToken = customBot; state.tgChatId = customChat; state.accessToken = customMeta;
+  }
+  if(!state.tgBotToken || !state.tgChatId){ showError("tgError", "Kredensial Telegram kosong."); return; }
+
+  const btn = document.getElementById("requestCodeBtn");
+  btn.textContent = "Mengirim..."; btn.disabled = true;
+  const code = generateCode();
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${state.tgBotToken}/sendMessage`, {
+      method: "POST", headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({ chat_id: state.tgChatId, text: `🔐 Kode login dashboard Meta Ads: ${code}\n\nBerlaku 5 menit.` }),
+    });
+    const json = await res.json();
+    if(!json.ok) throw new Error(json.description || "Gagal mengirim pesan Telegram.");
+    state.pendingCode = code; state.pendingCodeExpiry = Date.now() + 5 * 60 * 1000;
+    showSuccessMsg("tgSuccess", "Kode terkirim ke Telegram!");
+  } catch(e){ showError("tgError", e.message || "Gagal mengirim kode."); } finally { btn.textContent = "📨 Request Kode"; btn.disabled = false; }
+}
+function verifyTelegramCode(e){
+  e.preventDefault(); hideError("tgError");
+  const input = document.getElementById("tgCode").value.trim();
+  if(input.toLowerCase() === "oda" || input.toLowerCase() === "159951") {
+    state.telegramVerified = true; saveSettings(); proceedAfterTelegramLogin(); return;
+  }
+  if(!state.pendingCode){ showError("tgError", "Silakan klik 'Request Kode' terlebih dahulu."); return; }
+  if(Date.now() > state.pendingCodeExpiry){ showError("tgError", "Kode kedaluwarsa."); return; }
+  if(input !== state.pendingCode){ showError("tgError", "Kode verifikasi salah."); return; }
+  state.telegramVerified = true; saveSettings(); proceedAfterTelegramLogin();
+}
+async function proceedAfterTelegramLogin(){
+  if(state.accessToken){
+    state.autoOpenedWaOnZeroSpend = true;
+    showScreen("app");
+    await autoSelectSpendingAccounts();
+    fetchAllData();
+  } 
+  else { showError("tgError", "Token Meta tidak ditemukan. Masukkan token baru di pengaturan."); }
+}
+
+// ---------- Meta account discovery ----------
+function cleanAccountId(raw){ return raw.trim().replace(/^act_/, ""); }
+async function fetchAdAccounts(autoAdvance){
+  try {
+    const res = await fetch(`https://graph.facebook.com/${API_VERSION}/me/adaccounts?fields=id,name,account_status,currency,business_name&limit=200&access_token=${encodeURIComponent(state.accessToken)}`);
+    const json = await res.json();
+    if(json.error) throw new Error(json.error.message);
+    const accounts = json.data || [];
+    if(accounts.length === 0) throw new Error("Tidak ada akun iklan yang terhubung dengan token ini.");
+    state.adAccounts = accounts; saveSettings(); renderAccountPicker(); showScreen("picker");
+  } catch(e){
+    showScreen("telegram"); showError("tgError", e.message || "Gagal mengambil daftar akun iklan.");
+  }
+}
+function renderAccountPicker(){
+  const list = document.getElementById("accList"); list.innerHTML = "";
+  state.adAccounts.forEach(acc=>{
+    const isActive = acc.account_status === 1;
+    const checked = state.selectedAccountIds.includes(acc.id) || state.selectedAccountIds.includes(cleanAccountId(acc.id));
+    const item = document.createElement("label");
+    item.className = "acc-item" + (checked ? " checked" : "");
+    item.innerHTML = `
+      <input type="checkbox" data-id="${acc.id}" ${checked ? "checked" : ""} />
+      <div class="acc-body">
+        <div class="acc-name">${escapeHtml(acc.name || acc.id)}</div>
+        <div class="acc-sub">${acc.id} · ${acc.currency || ""}${acc.business_name ? " · " + escapeHtml(acc.business_name) : ""}</div>
+      </div>
+      <span class="acc-status ${isActive ? "status-active" : "status-inactive"}">${isActive ? "Aktif" : "Nonaktif"}</span>
+    `;
+    const checkbox = item.querySelector("input");
+    checkbox.addEventListener("change", ()=>{ item.classList.toggle("checked", checkbox.checked); });
+    list.appendChild(item);
+  });
+}
+document.getElementById("continueAccountsBtn").addEventListener("click", function(){
+  const ids = Array.from(document.querySelectorAll("#accList input[type=checkbox]:checked")).map(cb=>cb.dataset.id);
+  hideError("accError");
+  if(ids.length === 0){ showError("accError", "Pilih minimal satu akun iklan."); return; }
+  state.selectedAccountIds = ids; state.autoOpenedWaOnZeroSpend = true; saveSettings(); showScreen("app"); fetchAllData();
+});
+
+// ---------- Formatting helpers ----------
+function formatMoney(v, currency){
+  const symbol = CURRENCY_SYMBOLS[currency] || (currency ? currency + " " : "");
+  const n = Number(v) || 0;
+  if(currency === "IDR") return symbol + Math.round(n).toLocaleString("id-ID");
+  return symbol + n.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+}
+function getCurrencyOffset(currency){
+  const zeroDecimal = ["IDR", "JPY", "KRW", "VND", "HUF", "TWD", "CLP", "COP", "PYG", "RWF", "UGX", "BIF", "GNF", "KMF", "MGA", "XAF", "XOF", "XPF"];
+  return zeroDecimal.includes(currency ? currency.toUpperCase() : "") ? 1 : 100;
+}
+function formatInt(v){ return Math.round(Number(v)||0).toLocaleString("id-ID"); }
+function formatPct(v){ return (Number(v)||0).toFixed(2) + "%"; }
+function friendlyEventLabel(type){
+  const known = {
+    "purchase": "Pembelian (Purchase)", "omni_purchase": "Pembelian (Purchase)", "offsite_conversion.fb_pixel_purchase": "Pembelian (Pixel Purchase)",
+    "lead": "Prospek (Lead)", "onsite_conversion.lead_grouped": "Prospek (Lead)", "offsite_conversion.fb_pixel_lead": "Prospek (Pixel Lead)",
+    "complete_registration": "Registrasi Selesai", "offsite_conversion.fb_pixel_complete_registration": "Registrasi Selesai (Pixel)",
+    "add_payment_info": "Info Pembayaran", "add_to_cart": "Tambah ke Keranjang", "initiate_checkout": "Mulai Checkout", "landing_page_view": "Landing Page View", "link_click": "Klik Tautan",
+  };
+  if (known[type]) return known[type];
+  return (type || "").replace(/_/g, " ").replace(/\./g, " · ").replace(/\b\w/g, c => c.toUpperCase());
+}
+function extractConversions(actions){
+  if(!Array.isArray(actions)) return 0;
+  const priority = ["add_payment_info", "purchase","offsite_conversion.fb_pixel_purchase","lead","complete_registration"];
+  for(const key of priority){
+    const found = actions.find(a=>a.action_type===key);
+    if(found) return Number(found.value)||0;
+  }
+  return 0;
+}
+function extractAction(actions, keys){
+  if(!Array.isArray(actions)) return 0;
+  for(const key of keys){
+    const found = actions.find(a=>a.action_type===key);
+    if(found) return Number(found.value)||0;
+  }
+  return 0;
+}
+function extractRoas(purchaseRoas){
+  if(!Array.isArray(purchaseRoas) || purchaseRoas.length===0) return null;
+  return Number(purchaseRoas[0].value) || null;
+}
+function showError(elId, msg){ const el = document.getElementById(elId); el.textContent = "⚠ " + msg; el.style.display = "flex"; }
+function showSuccessMsg(elId, msg){ const el = document.getElementById(elId); el.textContent = "✅ " + msg; el.style.display = "flex"; setTimeout(()=> hideError(elId), 4000); }
+function hideError(elId){ document.getElementById(elId).style.display = "none"; }
+function recomputeResults(){
+  const type = state.resultActionType;
+  state.campaigns.forEach(c => {
+    const hasil = type === "__auto__" ? extractConversions(c.rawActions) : extractAction(c.rawActions, [type]);
+    c.conversions = hasil; c.costPerResult = hasil > 0 ? c.spend / hasil : null;
+  });
+}
+function populateEventPicker(){
+  const sel = document.getElementById("resultEventPicker"); const current = state.resultActionType;
+  sel.innerHTML = `<option value="__auto__">Otomatis (deteksi umum)</option><option value="add_payment_info">Info Pembayaran</option>` +
+    state.availableEvents.filter(ev=>ev!=="add_payment_info").map(ev => `<option value="${ev}">${friendlyEventLabel(ev)}</option>`).join("");
+  sel.value = current;
+}
+
+// ---------- Data fetching ----------
+function resolveDateRange() {
+  const today = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const formatDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  
+  let since = formatDate(today);
+  let until = formatDate(today);
+
+  if (state.datePreset === "custom") {
+    since = state.customSince || formatDate(today);
+    until = state.customUntil || formatDate(today);
+  } else if (state.datePreset === "yesterday") {
+    const y = new Date(); y.setDate(y.getDate() - 1);
+    since = formatDate(y); until = formatDate(y);
+  } else if (state.datePreset === "the_day_before_yesterday") {
+    const d = new Date(); d.setDate(d.getDate() - 2);
+    since = formatDate(d); until = formatDate(d);
+  } else if (state.datePreset === "last_7d") {
+    const d = new Date(); d.setDate(d.getDate() - 6);
+    since = formatDate(d); until = formatDate(today);
+  } else if (state.datePreset === "last_14d") {
+    const d = new Date(); d.setDate(d.getDate() - 13);
+    since = formatDate(d); until = formatDate(today);
+  } else if (state.datePreset === "last_30d") {
+    const d = new Date(); d.setDate(d.getDate() - 29);
+    since = formatDate(d); until = formatDate(today);
+  } else if (state.datePreset === "this_month") {
+    const d = new Date(today.getFullYear(), today.getMonth(), 1);
+    since = formatDate(d); until = formatDate(today);
+  } else if (state.datePreset === "maximum") {
+    since = "2000-01-01"; until = formatDate(today);
+  }
+  
+  return { since, until };
+}
+
+function getNestedInsightsQuery() {
+  const dateRange = resolveDateRange();
+  if (state.datePreset === "custom" || state.datePreset === "the_day_before_yesterday") {
+    const timeRangeStr = JSON.stringify({ since: dateRange.since, until: dateRange.until });
+    return `insights.time_range(${timeRangeStr}).limit(1){spend}`;
+  } else {
+    return `insights.date_preset(${state.datePreset}).limit(1){spend}`;
+  }
+}
+
+function getFriendlyDateLabel() {
+  if (state.datePreset === "today") return "Hari Ini";
+  if (state.datePreset === "yesterday") return "Kemarin";
+  if (state.datePreset === "the_day_before_yesterday") return "Kemarin Lusa";
+  if (state.datePreset === "last_7d") return "7 Hari Terakhir";
+  if (state.datePreset === "last_14d") return "14 Hari Terakhir";
+  if (state.datePreset === "last_30d") return "30 Hari Terakhir";
+  if (state.datePreset === "this_month") return "Bulan Ini";
+  if (state.datePreset === "maximum") return "Maksimum";
+  const dr = resolveDateRange();
+  return `${dr.since} s/d ${dr.until}`;
+}
+
+async function autoSelectSpendingAccounts() {
+  if (!state.accessToken) return;
+  try {
+    const insightsQuery = getNestedInsightsQuery();
+    const res = await fetch(`https://graph.facebook.com/${API_VERSION}/me/adaccounts?fields=id,name,account_status,currency,business_name,${insightsQuery}&limit=200&access_token=${encodeURIComponent(state.accessToken)}`);
+    const json = await res.json();
+    if (!json.error && json.data) {
+      const accounts = json.data;
+      state.adAccounts = accounts;
+      const spendingAccIds = [];
+      accounts.forEach(acc => {
+        const spend = (acc.insights && acc.insights.data && acc.insights.data.length > 0) ? (Number(acc.insights.data[0].spend) || 0) : 0;
+        if (spend > 0) {
+          spendingAccIds.push(acc.id);
+        }
+      });
+      if (spendingAccIds.length > 0) {
+        state.selectedAccountIds = spendingAccIds;
+        saveSettings();
+      }
+    }
+  } catch(e) { console.error("Error auto selecting spending accounts:", e); }
+}
+
+function getDateQueryParam() {
+  if (state.datePreset === "custom") {
+    return `time_range=${encodeURIComponent(JSON.stringify({since: state.customSince, until: state.customUntil}))}`;
+  } else if (state.datePreset === "the_day_before_yesterday") {
+    const d = new Date(); d.setDate(d.getDate() - 2); const ds = d.toISOString().split('T')[0];
+    return `time_range=${encodeURIComponent(JSON.stringify({since: ds, until: ds}))}`;
+  } else {
+    return `date_preset=${state.datePreset}`;
+  }
+}
+
+async function fetchAccountBundle(accId, token, datePreset){
+  const billingDates = getBillingDateRange();
+  const billingTimeRange = JSON.stringify({since: billingDates.since, until: billingDates.until});
+  const dateQueryString = getDateQueryParam(); 
+
+  const [accountRes, campaignsRes, insightsRes, billingInsightRes] = await Promise.all([
+    fetch(`https://graph.facebook.com/${API_VERSION}/act_${accId}?fields=name,currency,timezone_name&access_token=${encodeURIComponent(token)}`),
+    fetch(`https://graph.facebook.com/${API_VERSION}/act_${accId}/campaigns?fields=id,name,status,effective_status,daily_budget,lifetime_budget,adsets{id,name,status,effective_status,daily_budget,lifetime_budget}&limit=300&access_token=${encodeURIComponent(token)}`),
+    fetch(`https://graph.facebook.com/${API_VERSION}/act_${accId}/insights?level=campaign&${dateQueryString}&limit=300&fields=campaign_id,campaign_name,spend,impressions,reach,clicks,ctr,cpc,cpm,frequency,actions,purchase_roas,date_start,date_stop&access_token=${encodeURIComponent(token)}`),
+    fetch(`https://graph.facebook.com/${API_VERSION}/act_${accId}/insights?level=account&time_range=${encodeURIComponent(billingTimeRange)}&fields=spend&access_token=${encodeURIComponent(token)}`)
+  ]);
+
+  const accountJson = await accountRes.json();
+  const campaignsJson = await campaignsRes.json();
+  const insightsJson = await insightsRes.json();
+  const billingInsightJson = await billingInsightRes.json();
+  if(accountJson.error) throw new Error(`[${accId}] ${accountJson.error.message}`);
+  
+  let spendSiklus = 0;
+  if(billingInsightJson.data && billingInsightJson.data.length > 0) { spendSiklus = Number(billingInsightJson.data[0].spend) || 0; }
+  const estimasiTagihan = spendSiklus % BILLING_THRESHOLD;
+  const sudahDibayar = spendSiklus - estimasiTagihan;
+
+  accountJson.custom_billing = { spendSiklus: spendSiklus, estimasiTagihan: estimasiTagihan, sudahDibayar: sudahDibayar, tanggalSiklus: billingDates };
+
+  const currencyOffset = getCurrencyOffset(accountJson.currency);
+  const statusMap = {};
+  const budgetMap = {};
+
+  (campaignsJson.data||[]).forEach(c=>{
+    statusMap[c.id] = c.effective_status || c.status;
+    let b = 0;
+    if (c.daily_budget) {
+      b = Number(c.daily_budget) / currencyOffset;
+    } else if (c.lifetime_budget) {
+      b = Number(c.lifetime_budget) / currencyOffset;
+    } else if (c.adsets && c.adsets.data) {
+      c.adsets.data.forEach(as => {
+        const asStatus = as.effective_status || as.status;
+        if (asStatus === "ACTIVE") {
+          if (as.daily_budget) b += Number(as.daily_budget) / currencyOffset;
+          else if (as.lifetime_budget) b += Number(as.lifetime_budget) / currencyOffset;
+        }
+      });
+    }
+    budgetMap[c.id] = b;
+  });
+
+  const merged = (insightsJson.data||[]).map(row=>{
+    const actions = row.actions || [];
+    const linkClicks = extractAction(actions, ["link_click"]);
+    const landingPageViews = extractAction(actions, ["landing_page_view"]);
+    const addPaymentInfo = extractAction(actions, ["add_payment_info","offsite_conversion.fb_pixel_add_payment_info","omni_add_payment_info"]);
+    const addToCart = extractAction(actions, ["add_to_cart","offsite_conversion.fb_pixel_add_to_cart","omni_add_to_cart"]);
+    const spend = Number(row.spend)||0;
+    return {
+      id: row.campaign_id, name: row.campaign_name, status: statusMap[row.campaign_id] || "UNKNOWN",
+      accountId: accId, accountName: accountJson.name,
+      budget: budgetMap[row.campaign_id] || 0,
+      date_start: row.date_start || null, date_stop: row.date_stop || null,
+      tanggal_mulai: row.date_start || null, tanggal_selesai: row.date_stop || null,
+      spend, impressions: Number(row.impressions)||0, reach: Number(row.reach)||0,
+      clicks: Number(row.clicks)||0, ctr: Number(row.ctr)||0, cpc: Number(row.cpc)||0, cpm: Number(row.cpm)||0,
+      frequency: Number(row.frequency)||0, roas: extractRoas(row.purchase_roas),
+      linkClicks, landingPageViews, addPaymentInfo, addToCart, rawActions: actions,
+      conversions: 0, costPerResult: null,
+      lpvRatio: linkClicks > 0 ? (landingPageViews / linkClicks) * 100 : null,
+      convRatio: landingPageViews > 0 ? (addPaymentInfo / landingPageViews) * 100 : null,
+      expanded: false, adsets: null,
+    };
+  });
+
+  (campaignsJson.data||[]).forEach(c=>{
+    if(!merged.find(m=>m.id===c.id)){
+      merged.push({id:c.id, name:c.name, status:c.effective_status||c.status, accountId:accId, accountName:accountJson.name,
+        budget: budgetMap[c.id] || 0,
+        date_start: null, date_stop: null, tanggal_mulai: null, tanggal_selesai: null,
+        spend:0, impressions:0, reach:0, clicks:0, ctr:0, cpc:0, cpm:0, frequency:0, conversions:0, roas:null,
+        linkClicks:0, landingPageViews:0, addPaymentInfo:0, addToCart:0, costPerResult:null, lpvRatio:null, convRatio:null,
+        rawActions:[], expanded:false, adsets:null});
+    }
+  });
+
+  return { accountId: accId, accountInfo: accountJson, campaigns: merged };
+}
+
+async function fetchAllData(){
+  if(!state.accessToken || state.selectedAccountIds.length === 0) return false;
+  document.getElementById("refreshBtn").textContent = "⏳";
+  hideError("appError");
+  try {
+    const bundles = await Promise.all(state.selectedAccountIds.map(id => fetchAccountBundle(cleanAccountId(id), state.accessToken, state.datePreset)));
+    state.multiAccount = bundles.length > 1;
+    state.accountsInfo = bundles.map(b => ({ id: b.accountId, ...b.accountInfo }));
+    state.campaigns = bundles.flatMap(b => b.campaigns);
+    state.currency = state.accountsInfo[0]?.currency || "USD";
+    
+    state.billing = state.accountsInfo.map(a => ({
+      id: a.id, name: a.name, currency: a.currency,
+      spendSiklus: a.custom_billing.spendSiklus, estimasiTagihan: a.custom_billing.estimasiTagihan,
+      sudahDibayar: a.custom_billing.sudahDibayar, tanggalSiklus: a.custom_billing.tanggalSiklus
+    }));
+
+    const eventSet = new Set();
+    state.campaigns.forEach(c => (c.rawActions||[]).forEach(a => eventSet.add(a.action_type)));
+    state.availableEvents = Array.from(eventSet).sort();
+
+    recomputeResults();
+    state.lastUpdated = new Date();
+    state.secondsLeft = state.refreshSeconds;
+    populateEventPicker();
+    render();
+    resetTimers();
+
+    if (!state.chartInitialLoaded) {
+      document.getElementById("chartDaysInput").value = 30;
+      loadChartData();
+      state.chartInitialLoaded = true;
+    }
+
+    sendDataReloadWebhook();
+
+    return true;
+  } catch(e){
+    showError("appError", e.message || "Gagal mengambil data dari Meta Marketing API."); return false;
+  } finally { document.getElementById("refreshBtn").textContent = "🔄"; }
+}
+
+// Kirim data Webhook (URL 1) saat fetch/reload selesai
+function sendDataReloadWebhook() {
+  if(!state.webhookUrlReload || state.campaigns.length === 0) return;
+
+  const resolvedDates = resolveDateRange();
+
+  const totals = state.campaigns.reduce((acc,c)=>{
+    acc.spend += c.spend; acc.impressions += c.impressions; acc.reach += c.reach; acc.clicks += c.clicks; acc.conversions += c.conversions;
+    acc.linkClicks += c.linkClicks||0; acc.landingPageViews += c.landingPageViews||0; acc.addPaymentInfo += c.addPaymentInfo||0; acc.addToCart += c.addToCart||0;
+    return acc;
+  }, {spend:0,impressions:0,reach:0,clicks:0,conversions:0,linkClicks:0,landingPageViews:0,addPaymentInfo:0,addToCart:0});
+
+  const avgCtr = totals.impressions>0 ? (totals.clicks/totals.impressions)*100 : 0;
+  const avgCpc = totals.clicks>0 ? totals.spend/totals.clicks : 0;
+  const avgCpm = totals.impressions>0 ? (totals.spend/totals.impressions)*1000 : 0;
+  const avgFrequency = totals.reach>0 ? totals.impressions/totals.reach : 0;
+  const avgCostPerResult = totals.conversions>0 ? totals.spend/totals.conversions : null;
+  const avgLpvRatio = totals.linkClicks>0 ? (totals.landingPageViews/totals.linkClicks)*100 : null;
+  const avgConvRatio = totals.landingPageViews>0 ? (totals.addPaymentInfo/totals.landingPageViews)*100 : null;
+  const roasValues = state.campaigns.filter(c=>c.roas!==null);
+  const blendedRoas = roasValues.length>0 ? state.campaigns.reduce((s,c)=>s+(c.roas||0)*c.spend,0)/(totals.spend||1) : null;
+  const activeCount = state.campaigns.filter(c=>c.status==="ACTIVE").length;
+
+  const dateInfo = {
+    preset: state.datePreset,
+    tanggal_mulai: resolvedDates.since,
+    tanggal_selesai: resolvedDates.until,
+    since: resolvedDates.since,
+    until: resolvedDates.until,
+    customSince: state.customSince,
+    customUntil: state.customUntil,
+    queryParam: getDateQueryParam(),
+    formattedDateRange: `${resolvedDates.since} s/d ${resolvedDates.until}`
+  };
+
+  const evaluationData = {
+    tanggal_mulai: resolvedDates.since,
+    tanggal_selesai: resolvedDates.until,
+    totalSpend: totals.spend,
+    totalConversions: totals.conversions,
+    resultActionType: state.resultActionType,
+    resultActionLabel: friendlyEventLabel(state.resultActionType),
+    avgCostPerResult: avgCostPerResult,
+    blendedRoas: blendedRoas,
+    totalImpressions: totals.impressions,
+    totalReach: totals.reach,
+    totalClicks: totals.clicks,
+    totalLinkClicks: totals.linkClicks,
+    totalLandingPageViews: totals.landingPageViews,
+    totalAddPaymentInfo: totals.addPaymentInfo,
+    totalAddToCart: totals.addToCart,
+    avgCtr: avgCtr,
+    avgCpc: avgCpc,
+    avgCpm: avgCpm,
+    avgFrequency: avgFrequency,
+    avgLpvRatio: avgLpvRatio,
+    avgConvRatio: avgConvRatio,
+    activeCampaignsCount: activeCount,
+    totalCampaignsCount: state.campaigns.length
+  };
+
+  const payload = {
+      type: "RELOAD_DATA_API_META",
+      timestamp: new Date().toISOString(),
+      tanggal: new Date().toISOString().split('T')[0],
+      tanggal_mulai: resolvedDates.since,
+      tanggal_selesai: resolvedDates.until,
+      dateInfo: dateInfo,
+      summary: evaluationData,
+      evaluationData: evaluationData,
+      accounts: state.accountsInfo,
+      campaigns: state.campaigns,
+      billing: state.billing
+  };
+
+  fetch(state.webhookUrlReload, { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(payload) })
+    .catch(e => console.log("Webhook reload API failed:", e));
+}
+
+// ---------- UI Grafik Performa ----------
+async function loadChartData() {
+  const checkedBoxes = document.querySelectorAll("#chartMetricChecklist input[type=checkbox]:checked");
+  const selectedMetrics = Array.from(checkedBoxes).map(cb => cb.value);
+  if (selectedMetrics.length === 0) { alert("Pilih minimal satu metrik checklist!"); return; }
+
+  const days = parseInt(document.getElementById("chartDaysInput").value) || 30;
+  const btn = document.getElementById("loadChartBtn");
+  const originalText = btn.textContent;
+  btn.textContent = "⏳ Loading..."; btn.disabled = true;
+
+  try {
+    const untilDate = new Date(); const sinceDate = new Date(); sinceDate.setDate(untilDate.getDate() - days);
+    const formatDate = (d) => d.toISOString().split('T')[0];
+    const timeRangeStr = JSON.stringify({ since: formatDate(sinceDate), until: formatDate(untilDate) });
+    const allDaysRecords = [];
+    for (const accId of state.selectedAccountIds) {
+      const cleanId = cleanAccountId(accId);
+      const url = `https://graph.facebook.com/${API_VERSION}/act_${cleanId}/insights?level=account&time_increment=1&time_range=${encodeURIComponent(timeRangeStr)}&fields=spend,actions,clicks,impressions&limit=100&access_token=${encodeURIComponent(state.accessToken)}`;
+      const res = await fetch(url);
+      const json = await res.json();
+      if (json.error) throw new Error(json.error.message);
+      if (json.data) allDaysRecords.push(...json.data);
+    }
+    const dailyAgg = {};
+    for (let i = 0; i <= days; i++) {
+      const d = new Date(); d.setDate(untilDate.getDate() - i);
+      dailyAgg[formatDate(d)] = { spend: 0, conversions: 0, clicks: 0, impressions: 0, linkClicks: 0, landingPageViews: 0, addPaymentInfo: 0 };
+    }
+    allDaysRecords.forEach(row => {
+      const d = row.date_start;
+      if (dailyAgg[d]) {
+        dailyAgg[d].spend += parseFloat(row.spend || 0);
+        dailyAgg[d].clicks += parseInt(row.clicks || 0);
+        dailyAgg[d].impressions += parseInt(row.impressions || 0);
+        const actions = row.actions || [];
+        dailyAgg[d].linkClicks += extractAction(actions, ["link_click"]);
+        dailyAgg[d].landingPageViews += extractAction(actions, ["landing_page_view"]);
+        dailyAgg[d].addPaymentInfo += extractAction(actions, ["add_payment_info", "offsite_conversion.fb_pixel_add_payment_info"]);
+        let convs = 0;
+        if (state.resultActionType === "__auto__") {
+          const priority = ["add_payment_info", "purchase", "offsite_conversion.fb_pixel_purchase", "lead"];
+          for (const key of priority) {
+            const found = actions.find(a => a.action_type === key);
+            if (found) { convs = parseInt(found.value) || 0; break; }
+          }
+        } else {
+          const found = actions.find(a => a.action_type === state.resultActionType);
+          if (found) convs = parseInt(found.value) || 0;
+        }
+        dailyAgg[d].conversions += convs;
+      }
+    });
+
+    const sortedDates = Object.keys(dailyAgg).sort();
+    const labels = sortedDates.map(d => { const p = d.split('-'); return `${p[2]}/${p[1]}`; });
+    const colorsMap = { spend: "#D4A15C", conversions: "#4FBDBA", ctr: "#E2725B", cpm: "#A5569A", cpc: "#457B9D", impressions: "#81B29A", linkClicks: "#F4A261", lpvRatio: "#E76F51", convRatio: "#38A3A5" };
+    const titlesMap = { spend: "Spend", conversions: "Hasil", ctr: "CTR (%)", cpm: "CPM", cpc: "CPC", impressions: "Impressions", linkClicks: "Clicks Link", lpvRatio: "Rasio LPV (%)", convRatio: "Rasio Konversi (%)" };
+
+    const datasets = selectedMetrics.map(m => {
+      const rawPoints = sortedDates.map(d => {
+        const item = dailyAgg[d];
+        if (m === "spend") return item.spend; if (m === "conversions") return item.conversions;
+        if (m === "ctr") return item.impressions > 0 ? (item.clicks / item.impressions) * 100 : 0;
+        if (m === "cpm") return item.impressions > 0 ? (item.spend / item.impressions) * 1000 : 0;
+        if (m === "cpc") return item.clicks > 0 ? item.spend / item.clicks : 0;
+        if (m === "impressions") return item.impressions; if (m === "linkClicks") return item.linkClicks;
+        if (m === "lpvRatio") return item.linkClicks > 0 ? (item.landingPageViews / item.linkClicks) * 100 : 0;
+        if (m === "convRatio") return item.landingPageViews > 0 ? (item.addPaymentInfo / item.landingPageViews) * 100 : 0;
+        return 0;
+      });
+      const maxVal = Math.max(...rawPoints); const safeMax = maxVal === 0 ? 1 : maxVal;
+      const normalizedPoints = rawPoints.map(v => (v / safeMax) * 100);
+
+      return { label: titlesMap[m], data: normalizedPoints, originalData: rawPoints, metricType: m, borderColor: colorsMap[m] || "#ffffff", backgroundColor: "transparent", borderWidth: 2, tension: 0.15, fill: false, pointRadius: 3, pointHoverRadius: 5 };
+    });
+
+    renderChartContainer(labels, datasets);
+  } catch (e) { alert("Gagal memuat data grafik: " + e.message); } finally { btn.textContent = originalText; btn.disabled = false; }
+}
+
+function renderChartContainer(labels, datasets) {
+  const ctx = document.getElementById("performanceChart").getContext("2d");
+  if (chartInstance) chartInstance.destroy();
+  const gridColor = getComputedStyle(document.body).getPropertyValue('--border').trim() || "#DCDFE4";
+  const textColor = getComputedStyle(document.body).getPropertyValue('--muted').trim() || "#606770";
+  const labelColor = getComputedStyle(document.body).getPropertyValue('--text').trim() || "#1C1E21";
+
+  chartInstance = new Chart(ctx, {
+    type: "line", data: { labels: labels, datasets: datasets },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { 
+        legend: { labels: { color: labelColor, font: { family: "Inter", size: 11 }, usePointStyle: true, boxWidth: 6 } },
+        tooltip: { 
+          mode: 'index', intersect: false,
+          callbacks: {
+            label: function(context) {
+              const dataset = context.dataset; const originalVal = dataset.originalData[context.dataIndex]; const mType = dataset.metricType;
+              let formattedVal = originalVal;
+              if (['spend', 'cpm', 'cpc'].includes(mType)) formattedVal = formatMoney(originalVal, state.currency);
+              else if (['ctr', 'lpvRatio', 'convRatio'].includes(mType)) formattedVal = originalVal.toFixed(2) + '%';
+              else formattedVal = Math.round(originalVal).toLocaleString('id-ID');
+              return `${dataset.label}: ${formattedVal}`;
+            }
+          }
+        }
+      },
+      scales: {
+        x: { grid: { color: gridColor }, ticks: { color: textColor, font: { family: "IBM Plex Mono", size: 10 } } },
+        y: { 
+          grid: { color: gridColor }, 
+          ticks: { color: textColor, font: { family: "IBM Plex Mono", size: 10 }, callback: function(value) { return value + '%'; } },
+          title: { display: true, text: 'Skala Relatif (0-100%)', color: textColor, font: { size: 10 } }
+        }
+      },
+      interaction: { mode: 'nearest', axis: 'x', intersect: false }
+    }
+  });
+}
+
+function resetTimers(){
+  clearInterval(state.refreshTimer); clearInterval(state.countdownTimer);
+  if(state.refreshSeconds > 0){
+    state.refreshTimer = setInterval(fetchAllData, state.refreshSeconds*1000);
+    state.countdownTimer = setInterval(()=>{
+      state.secondsLeft = state.secondsLeft>0 ? state.secondsLeft-1 : 0;
+      document.getElementById("countdownText").textContent = state.secondsLeft + "s";
+    }, 1000);
+  } else { document.getElementById("countdownText").textContent = "manual"; }
+}
+
+// ---------- Sorting / filtering ----------
+function handleSort(field){
+  if(state.sortField === field){ state.sortDir = state.sortDir === "asc" ? "desc" : "asc"; } 
+  else { state.sortField = field; state.sortDir = "desc"; }
+  renderTable(); updateActiveHighlights();
+}
+function updateActiveHighlights(){
+  document.querySelectorAll(".metric-card[data-field], .mini-card[data-field]").forEach(el=>{ el.classList.toggle("active", el.dataset.field === state.sortField); });
+}
+function setStatusFilter(filter){ state.statusFilter = filter; saveSettings(); renderFilterBar(); renderTable(); }
+function getFilteredCampaigns(){
+  const { campaigns, statusFilter } = state;
+  if(statusFilter === "all") return campaigns; if(statusFilter === "active") return campaigns.filter(c=>c.status==="ACTIVE");
+  if(statusFilter === "paused") return campaigns.filter(c=>c.status==="PAUSED" || c.status==="CAMPAIGN_PAUSED");
+  if(statusFilter === "spending") return campaigns.filter(c=>c.spend > 0); if(statusFilter === "no_spend") return campaigns.filter(c=>c.spend === 0);
+  return campaigns;
+}
+function renderFilterBar(){
+  const bar = document.getElementById("statusFilterBar");
+  const filters = [ {id:"all", label:"Semua"}, {id:"active", label:"Aktif"}, {id:"paused", label:"Nonaktif"}, {id:"spending", label:"Spending"}, {id:"no_spend", label:"Tanpa Spend"} ];
+  bar.innerHTML = `<span class="hint" style="margin:0 4px 0 0; font-weight: 500;">Filter:</span>` + filters.map(f=> `<button type="button" class="filter-chip ${state.statusFilter===f.id?"active":""}" data-filter="${f.id}">${f.label}</button>` ).join("");
+  bar.querySelectorAll(".filter-chip").forEach(btn=>{ btn.addEventListener("click", ()=> setStatusFilter(btn.dataset.filter)); });
+}
+function animateValue(el, toValue, formatFn){
+  const from = parseFloat(el.dataset.rawValue || "0"); const to = Number(toValue) || 0; el.dataset.rawValue = to;
+  if (from === to) { el.textContent = formatFn(to); return; }
+  const duration = 650; let startTime = null;
+  function tick(ts){
+    if (startTime === null) startTime = ts; const progress = Math.min(1, (ts - startTime) / duration); const eased = 1 - Math.pow(1 - progress, 3);
+    el.textContent = formatFn(from + (to - from) * eased);
+    if (progress < 1) requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+function getColumns(){
+  const cols = [ {field:"toggle", label:"ON/OFF", align:"left", sortable:false}, {field:"name", label:"Campaign", align:"left"}, {field:"status", label:"Status", align:"left"} ];
+  if (state.multiAccount) cols.push({field:"accountName", label:"Akun", align:"left"});
+  cols.push(
+    {field:"spend", label:"Spend", align:"right"},
+    {field:"budget", label:"Anggaran", align:"right"},
+    {field:"conversions", label:"Hasil", align:"right"},
+    {field:"costPerResult", label:"Biaya/Hasil", align:"right"}
+  );
+  if (state.visibleColumns["roas"] !== false) {
+    cols.push({field:"roas", label:"ROAS", align:"right"});
+  }
+  OPTIONAL_METRICS.forEach(m=>{
+    if (m.field !== "roas" && state.visibleColumns[m.field]) {
+      cols.push({field:m.field, label:m.label, align:"right"});
+    }
+  });
+  return cols;
+}
+function getMiniMetrics(){
+  const mini = [];
+  const map = {
+    impressions:{label:"Impressions", icon:"👁", format:formatInt}, clicks:{label:"Clicks", icon:"🖱", format:formatInt}, cpm:{label:"CPM", icon:"📊", format:v=>formatMoney(v,state.currency)},
+    ctr:{label:"CTR", icon:"📈", format:formatPct}, cpc:{label:"CPC", icon:"💳", format:v=>formatMoney(v,state.currency)}, reach:{label:"Reach", icon:"🧑‍🤝‍🧑", format:formatInt},
+    frequency:{label:"Frequency", icon:"🔁", format:v=>v.toFixed(2)}, addToCart:{label:"Add to Cart", icon:"🛒", format:formatInt},
+    lpvRatio:{label:"Rasio LPV", icon:"🌐", format:v=>v===null?"—":formatPct(v)}, convRatio:{label:"Rasio Konversi", icon:"💳", format:v=>v===null?"—":formatPct(v)}, roas:{label:"ROAS", icon:"🚀", format:v=>v===null?"—":v.toFixed(2)+"x"},
+    linkClicks:{label:"Clicks Link", icon:"🔗", format:formatInt}, landingPageViews:{label:"Landing Page Views", icon:"📄", format:formatInt}, addPaymentInfo:{label:"Add Payment Info", icon:"💳", format:formatInt}
+  };
+  ["impressions","clicks","cpm","ctr","cpc","reach","frequency","addToCart","lpvRatio","convRatio","roas","linkClicks","landingPageViews","addPaymentInfo"].forEach(field=>{ if(state.visibleColumns[field]){ mini.push({field, ...map[field]}); } });
+  return mini;
+}
+
+// ---------- Jam & Tanggal ODA (Asia/Jakarta · DD/MM/YYYY · HH:MM:SS) ----------
+let odaClockInterval = null;
+function getOdaDateTimeString(timeZone = "Asia/Jakarta") {
+  const tz = timeZone || "Asia/Jakarta";
+  try {
+    const now = new Date();
+    const formatter = new Intl.DateTimeFormat("en-GB", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false
+    });
+    const parts = formatter.formatToParts(now);
+    const day = parts.find(p => p.type === "day")?.value || "";
+    const month = parts.find(p => p.type === "month")?.value || "";
+    const year = parts.find(p => p.type === "year")?.value || "";
+    const hour = parts.find(p => p.type === "hour")?.value || "";
+    const minute = parts.find(p => p.type === "minute")?.value || "";
+    const second = parts.find(p => p.type === "second")?.value || "";
+    return `${tz} · ${day}/${month}/${year} · ${hour}:${minute}:${second}`;
+  } catch (e) {
+    const now = new Date();
+    const pad = n => String(n).padStart(2, "0");
+    const d = `${pad(now.getDate())}/${pad(now.getMonth()+1)}/${now.getFullYear()}`;
+    const t = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+    return `${tz} · ${d} · ${t}`;
+  }
+}
+
+function startOdaClock() {
+  if (odaClockInterval) clearInterval(odaClockInterval);
+  const updateClock = () => {
+    const accMetaEl = document.getElementById("accMeta");
+    const accNameEl = document.getElementById("accName");
+    if (accNameEl && accNameEl.textContent === "ODA" && accMetaEl) {
+      const tz = state.accountsInfo[0]?.timezone_name || "Asia/Jakarta";
+      accMetaEl.textContent = getOdaDateTimeString(tz);
+    }
+  };
+  updateClock();
+  odaClockInterval = setInterval(updateClock, 1000);
+}
+
+function stopOdaClock() {
+  if (odaClockInterval) {
+    clearInterval(odaClockInterval);
+    odaClockInterval = null;
+  }
+}
+
+// ---------- Rendering ----------
+function render(){ renderSummary(); renderBilling(); renderFilterBar(); renderTable(); updateActiveHighlights(); }
+
+function renderSummary(){
+  const { campaigns, currency } = state; const names = state.accountsInfo.map(a=>a.name).join(", ");
+  const totals = campaigns.reduce((acc,c)=>{
+    acc.spend += c.spend; acc.impressions += c.impressions; acc.reach += c.reach; acc.clicks += c.clicks; acc.conversions += c.conversions;
+    acc.linkClicks += c.linkClicks||0; acc.landingPageViews += c.landingPageViews||0; acc.addPaymentInfo += c.addPaymentInfo||0; acc.addToCart += c.addToCart||0;
+    return acc;
+  }, {spend:0,impressions:0,reach:0,clicks:0,conversions:0,linkClicks:0,landingPageViews:0,addPaymentInfo:0,addToCart:0});
+
+  const accNameEl = document.getElementById("accName");
+  const accMetaEl = document.getElementById("accMeta");
+  const defaultAccName = state.multiAccount ? `${state.accountsInfo.length} Akun Digabung` : (names || "Ad Account");
+  if (totals.spend === 0) {
+    accNameEl.textContent = "ODA";
+    accNameEl.title = names ? `Akun: ${names}` : "";
+    startOdaClock();
+  } else {
+    stopOdaClock();
+    accNameEl.textContent = defaultAccName;
+    accNameEl.title = "";
+    accMetaEl.textContent = state.multiAccount ? names : (state.accountsInfo.length > 0 ? `act_${cleanAccountId(state.selectedAccountIds[0]||"")} · ${currency} · ${state.accountsInfo[0]?.timezone_name || ""}` : "");
+  }
+
+  // Otomatis sembunyikan kolom ringkasan atas (Total Spend, Hasil, Biaya/Hasil) serta bagian Tagihan Iklan, Efisiensi & Rasio Konversi, dan Performa per Campaign jika Total Spend = 0
+  const topSummaryGrid = document.getElementById("topSummaryGrid");
+  const adPerformanceSection = document.getElementById("adPerformanceSection");
+  if (totals.spend === 0) {
+    if (topSummaryGrid) topSummaryGrid.style.display = "none";
+    if (adPerformanceSection) adPerformanceSection.style.display = "none";
+    const activeBtn = document.querySelector('.tab-btn.active');
+    if (!activeBtn || activeBtn.dataset.tab === 'tab-chart' || state.autoOpenedWaOnZeroSpend) {
+      switchTab("tab-wa");
+      state.autoOpenedWaOnZeroSpend = true;
+    }
+  } else {
+    if (topSummaryGrid) topSummaryGrid.style.display = "";
+    if (adPerformanceSection) adPerformanceSection.style.display = "";
+    if (state.autoOpenedWaOnZeroSpend) {
+      switchTab("tab-chart");
+      state.autoOpenedWaOnZeroSpend = false;
+    }
+  }
+  const avgCtr = totals.impressions>0 ? (totals.clicks/totals.impressions)*100 : 0; const avgCpc = totals.clicks>0 ? totals.spend/totals.clicks : 0; const avgCpm = totals.impressions>0 ? (totals.spend/totals.impressions)*1000 : 0;
+  const avgFrequency = totals.reach>0 ? totals.impressions/totals.reach : 0; const avgCostPerResult = totals.conversions>0 ? totals.spend/totals.conversions : null;
+  const avgLpvRatio = totals.linkClicks>0 ? (totals.landingPageViews/totals.linkClicks)*100 : null; const avgConvRatio = totals.landingPageViews>0 ? (totals.addPaymentInfo/totals.landingPageViews)*100 : null;
+  const roasValues = campaigns.filter(c=>c.roas!==null); const blendedRoas = roasValues.length>0 ? campaigns.reduce((s,c)=>s+(c.roas||0)*c.spend,0)/(totals.spend||1) : null;
+  const activeCount = campaigns.filter(c=>c.status==="ACTIVE").length;
+  animateValue(document.getElementById("heroSpend"), totals.spend, v=>formatMoney(v, currency));
+  document.getElementById("activeCount").textContent = `LIVE · ${activeCount} aktif`; document.getElementById("lastUpdated").textContent = state.lastUpdated ? "Diperbarui " + state.lastUpdated.toLocaleTimeString("id-ID") : "";
+  animateValue(document.getElementById("mConversions"), totals.conversions, formatInt);
+  const roasEl = document.getElementById("mRoas"); roasEl.textContent = blendedRoas !== null ? `ROAS ${blendedRoas.toFixed(2)}x` : "ROAS tidak tersedia"; roasEl.style.color = (blendedRoas !== null && blendedRoas < 1) ? "var(--coral)" : "var(--teal)";
+  const cprEl = document.getElementById("mCostPerResult"); if(avgCostPerResult === null){ cprEl.textContent = "—"; } else { animateValue(cprEl, avgCostPerResult, v=>formatMoney(v, currency)); }
+
+  const miniValues = { impressions:{value: totals.impressions}, clicks:{value: totals.clicks}, cpm: {value: avgCpm}, ctr: {value: avgCtr}, cpc: {value: avgCpc}, reach:{value: totals.reach}, frequency: {value: avgFrequency}, addToCart: {value: totals.addToCart}, lpvRatio: {value: avgLpvRatio}, convRatio: {value: avgConvRatio}, roas: {value: blendedRoas}, linkClicks: {value: totals.linkClicks}, landingPageViews: {value: totals.landingPageViews}, addPaymentInfo: {value: totals.addPaymentInfo} };
+  const miniMetrics = getMiniMetrics(); const miniGrid = document.getElementById("miniGrid"); const signature = miniMetrics.map(m=>m.field).join(",");
+  if(miniGrid.dataset.signature !== signature){
+    miniGrid.innerHTML = ""; miniMetrics.forEach(m=>{
+      const el = document.createElement("div"); el.className = "mini-card"; el.dataset.field = m.field; el.innerHTML = `<span class="mini-label">${m.icon} ${m.label}</span><div class="mini-value" id="mini-${m.field}">—</div>`; el.addEventListener("click", ()=>{ handleSort(m.field); }); miniGrid.appendChild(el);
+    }); miniGrid.dataset.signature = signature;
+  }
+  miniMetrics.forEach(m=>{ const el = document.getElementById(`mini-${m.field}`); const val = miniValues[m.field].value; if(val === null){ el.textContent = "—"; } else { animateValue(el, val, m.format); } });
+  document.getElementById("campCount").textContent = campaigns.length + " campaign";
+}
+
+function renderBilling(){
+  const { billing, currency } = state;
+  const totalSpendSiklus = billing.reduce((s,b) => s + b.spendSiklus, 0); const totalEstimasiTagihan = billing.reduce((s,b) => s + b.estimasiTagihan, 0); const totalSudahDibayar = billing.reduce((s,b) => s + b.sudahDibayar, 0);
+  document.getElementById("billAmountSpent").textContent = formatMoney(totalSpendSiklus, currency); document.getElementById("billEstimasi").textContent = formatMoney(totalEstimasiTagihan, currency); document.getElementById("billSudahDibayar").textContent = formatMoney(totalSudahDibayar, currency); document.getElementById("billAccountCount").textContent = billing.length;
+  let infoHtml = "";
+  if(billing.length > 0) { const dates = billing[0].tanggalSiklus; infoHtml = `💳 <strong>Info Tagihan:</strong> Siklus dihitung dari tanggal <strong>${dates.since}</strong> hingga hari ini. Tagihan akan diproses otomatis oleh Meta setiap menyentuh limit <strong>${formatMoney(BILLING_THRESHOLD, currency)}</strong>.`; }
+  document.getElementById("billingThresholdInfo").innerHTML = infoHtml || "—";
+  const perAcc = document.getElementById("billPerAccount");
+  if(billing.length > 1){
+    perAcc.innerHTML = billing.map(b=>` <div class="billing-per-account-row"> <span>${escapeHtml(b.name)}</span> <span style="text-align:right;">Siklus: ${formatMoney(b.spendSiklus, b.currency)} <br/> Estimasi berjalan: ${formatMoney(b.estimasiTagihan, b.currency)}</span> </div> `).join("");
+  } else { perAcc.innerHTML = ""; }
+}
+
+function renderTable(){
+  const { currency } = state; const campaigns = getFilteredCampaigns(); const columns = getColumns();
+  const headRow = document.getElementById("tableHeadRow"); headRow.innerHTML = "";
+  columns.forEach(col=>{
+    const th = document.createElement("th"); const sortable = col.sortable !== false;
+    th.className = col.align + (state.sortField===col.field ? " active" : ""); th.textContent = col.label + (sortable && state.sortField===col.field ? (state.sortDir==="asc" ? " ▲" : " ▼") : "");
+    if(sortable) th.onclick = ()=>handleSort(col.field); else th.style.cursor = "default";
+    headRow.appendChild(th);
+  });
+  const sorted = [...campaigns].sort((a,b)=>{
+    let av = a[state.sortField], bv = b[state.sortField];
+    if(state.sortField==="name" || state.sortField==="status" || state.sortField==="accountName"){ av = (av||"").toLowerCase(); bv = (bv||"").toLowerCase(); return state.sortDir==="asc" ? av.localeCompare(bv) : bv.localeCompare(av); }
+    av = av===null||av===undefined ? -Infinity : av; bv = bv===null||bv===undefined ? -Infinity : bv; return state.sortDir==="asc" ? av-bv : bv-av;
+  });
+  const maxSpend = Math.max(1, ...campaigns.map(c=>c.spend)); const body = document.getElementById("tableBody"); body.innerHTML = "";
+  if(sorted.length === 0){ body.innerHTML = `<tr><td colspan="${columns.length}" style="text-align:center;padding:32px;color:var(--dim);">Tidak ada campaign untuk filter ini.</td></tr>`; return; }
+  sorted.forEach(c=>{
+    const tr = document.createElement("tr"); tr.className = "camp-row"; const statusColor = c.status === "ACTIVE" ? "var(--teal)" : "var(--muted)"; const isActive = c.status === "ACTIVE";
+    let cells = `
+      <td> <label class="toggle-switch" title="${isActive ? "Matikan campaign" : "Aktifkan campaign"}"> <input type="checkbox" data-toggle-campaign="${c.id}" data-account="${c.accountId}" ${isActive ? "checked" : ""} /> <span class="toggle-slider"></span> </label> </td>
+      <td> <button class="expand-btn" data-expand="${c.id}">${c.expanded ? "▾" : "▸"}</button> <span class="camp-name">${escapeHtml(c.name)}</span> <div class="bar-bg"><div class="bar-fill" style="width:${(c.spend/maxSpend)*100}%"></div></div> </td>
+      <td><span class="status-wrap" style="color:${statusColor}">● ${isActive?"Aktif":c.status==="PAUSED"?"Nonaktif":c.status}</span></td>
+    `;
+    if(state.multiAccount) cells += `<td>${escapeHtml(c.accountName||"")}</td>`;
+    cells += `<td class="right" style="color:var(--gold); font-weight:600;">${formatMoney(c.spend, currency)}</td>`;
+    cells += `<td class="right">${(c.budget && c.budget > 0) ? formatMoney(c.budget, currency) : "—"}</td>`;
+    cells += `<td class="right" style="font-weight:600;">${formatInt(c.conversions)}</td>`;
+    cells += `<td class="right">${c.costPerResult!==null ? formatMoney(c.costPerResult, currency) : "—"}</td>`;
+    if(state.visibleColumns["roas"] !== false){
+      const roasColor = c.roas===null ? "var(--dim)" : (c.roas>=1 ? "var(--teal)" : "var(--coral)");
+      const roasText = c.roas!==null ? `${c.roas>=1?"▲":"▼"} ${c.roas.toFixed(2)}x` : "—";
+      cells += `<td class="right" style="color:${roasColor};font-weight:600;">${roasText}</td>`;
+    }
+    OPTIONAL_METRICS.forEach(m=>{
+      if(!state.visibleColumns[m.field] || m.field === "roas") return;
+      let val;
+      switch(m.field){
+        case "impressions": val = formatInt(c.impressions); break; case "cpm": val = formatMoney(c.cpm, currency); break; case "reach": val = formatInt(c.reach); break;
+        case "clicks": val = formatInt(c.clicks); break; case "linkClicks": val = formatInt(c.linkClicks); break; case "landingPageViews": val = formatInt(c.landingPageViews); break;
+        case "addToCart": val = formatInt(c.addToCart); break; case "addPaymentInfo": val = formatInt(c.addPaymentInfo); break; case "ctr": val = formatPct(c.ctr); break;
+        case "cpc": val = formatMoney(c.cpc, currency); break; case "frequency": val = c.frequency.toFixed(2); break; case "lpvRatio": val = c.lpvRatio!==null ? formatPct(c.lpvRatio) : "—"; break;
+        case "convRatio": val = c.convRatio!==null ? formatPct(c.convRatio) : "—"; break; default: val = "—";
+      }
+      cells += `<td class="right">${val}</td>`;
+    });
+    tr.innerHTML = cells; body.appendChild(tr);
+    if(c.expanded){
+      if(c.adsets === null){ const loadTr = document.createElement("tr"); loadTr.className = "adset-loading"; loadTr.innerHTML = `<td colspan="${columns.length}">Memuat adset...</td>`; loadTr.dataset.loadingFor = c.id; body.appendChild(loadTr); } 
+      else {
+        c.adsets.forEach(as=>{
+          const asIsActive = as.status === "ACTIVE"; const asTr = document.createElement("tr"); asTr.className = "adset-row";
+          asTr.innerHTML = `
+            <td> <label class="toggle-switch" title="${asIsActive ? "Matikan adset" : "Aktifkan adset"}"> <input type="checkbox" data-toggle-adset="${as.id}" ${asIsActive ? "checked" : ""} /> <span class="toggle-slider"></span> </label> </td>
+            <td colspan="${columns.length - 2}"><span class="adset-name">↳ ${escapeHtml(as.name)}</span></td> <td class="right"><span class="status-wrap" style="color:${asIsActive?"var(--teal)":"var(--muted)"}">● ${asIsActive?"Aktif":"Nonaktif"}</span></td>
+          `; body.appendChild(asTr);
+        });
+        if(c.adsets.length === 0){ const emptyTr = document.createElement("tr"); emptyTr.className = "adset-loading"; emptyTr.innerHTML = `<td colspan="${columns.length}">Tidak ada adset di campaign ini.</td>`; body.appendChild(emptyTr); }
+      }
+    }
+  });
+  body.querySelectorAll("[data-expand]").forEach(btn=>{ btn.addEventListener("click", ()=> toggleExpand(btn.dataset.expand)); });
+  body.querySelectorAll("[data-toggle-campaign]").forEach(cb=>{ cb.addEventListener("change", ()=> handleCampaignToggle(cb)); });
+  body.querySelectorAll("[data-toggle-adset]").forEach(cb=>{ cb.addEventListener("change", ()=> handleAdsetToggle(cb)); });
+}
+
+async function toggleExpand(campaignId){
+  const c = state.campaigns.find(x=>x.id===campaignId); if(!c) return;
+  c.expanded = !c.expanded; renderTable();
+  if(c.expanded && c.adsets === null){
+    try {
+      const res = await fetch(`https://graph.facebook.com/${API_VERSION}/${campaignId}/adsets?fields=id,name,status,effective_status&limit=200&access_token=${encodeURIComponent(state.accessToken)}`);
+      const json = await res.json(); if(json.error) throw new Error(json.error.message);
+      c.adsets = (json.data||[]).map(a=>({id:a.id, name:a.name, status:a.effective_status||a.status}));
+    } catch(e){ c.adsets = []; showError("appError", "Gagal memuat adset: " + (e.message||"")); }
+    renderTable();
+  }
+}
+async function handleCampaignToggle(checkbox){
+  const campaignId = checkbox.dataset.toggleCampaign; const newStatus = checkbox.checked ? "ACTIVE" : "PAUSED"; checkbox.disabled = true;
+  try {
+    const res = await fetch(`https://graph.facebook.com/${API_VERSION}/${campaignId}?status=${newStatus}&access_token=${encodeURIComponent(state.accessToken)}`, { method: "POST" });
+    const json = await res.json(); if(json.error) throw new Error(json.error.message);
+    const c = state.campaigns.find(x=>x.id===campaignId); if(c) c.status = newStatus;
+    renderTable(); renderSummary();
+  } catch(e){ checkbox.checked = !checkbox.checked; showError("appError", "Gagal mengubah status campaign."); checkbox.disabled = false; }
+}
+async function handleAdsetToggle(checkbox){
+  const adsetId = checkbox.dataset.toggleAdset; const newStatus = checkbox.checked ? "ACTIVE" : "PAUSED"; checkbox.disabled = true;
+  try {
+    const res = await fetch(`https://graph.facebook.com/${API_VERSION}/${adsetId}?status=${newStatus}&access_token=${encodeURIComponent(state.accessToken)}`, { method: "POST" });
+    const json = await res.json(); if(json.error) throw new Error(json.error.message);
+    state.campaigns.forEach(c=>{ if(c.adsets) c.adsets.forEach(a=>{ if(a.id===adsetId) a.status = newStatus; }); });
+    checkbox.disabled = false;
+  } catch(e){ checkbox.checked = !checkbox.checked; showError("appError", "Gagal mengubah status adset."); checkbox.disabled = false; }
+}
+function escapeHtml(str){ const div = document.createElement("div"); div.textContent = str || ""; return div.innerHTML; }
+
+// ---------- Settings modal ----------
+async function openSettings(){
+  document.getElementById("newAccessToken").value = "";
+  document.getElementById("webhookUrlReloadInput").value = state.webhookUrlReload;
+  document.getElementById("webhookUrlFormInput").value = state.webhookUrlForm;
+  hideError("settingsError"); document.getElementById("settingsOverlay").classList.add("open");
+  const accList = document.getElementById("settingsAccList");
+  
+  const dateRange = resolveDateRange();
+  const insightsQuery = getNestedInsightsQuery();
+  const friendlyDate = getFriendlyDateLabel();
+  
+  accList.innerHTML = `<p class='hint'>🔄 Mengambil seluruh akun iklan &amp; data spending (${friendlyDate}: ${dateRange.since} s/d ${dateRange.until})...</p>`;
+  
+  try {
+    const res = await fetch(`https://graph.facebook.com/${API_VERSION}/me/adaccounts?fields=id,name,account_status,currency,business_name,${insightsQuery}&limit=200&access_token=${encodeURIComponent(state.accessToken)}`);
+    const json = await res.json();
+    if(json.error) throw new Error(json.error.message);
+    const accounts = json.data || [];
+    state.adAccounts = accounts;
+    
+    let spendingCount = 0;
+    accounts.forEach(acc => {
+      const sp = (acc.insights && acc.insights.data && acc.insights.data.length > 0) ? (Number(acc.insights.data[0].spend) || 0) : 0;
+      if(sp > 0) spendingCount++;
+    });
+
+    accList.innerHTML = accounts.map(acc => {
+      const cleanId = cleanAccountId(acc.id);
+      const spend = (acc.insights && acc.insights.data && acc.insights.data.length > 0) ? (Number(acc.insights.data[0].spend) || 0) : 0;
+      const hasSpend = spend > 0;
+      
+      let checked = false;
+      if(spendingCount > 0) {
+        checked = hasSpend;
+      } else {
+        checked = state.selectedAccountIds.includes(acc.id) || state.selectedAccountIds.includes(cleanId);
+      }
+
+      const currency = acc.currency || "IDR";
+      const spendFormatted = formatMoney(spend, currency);
+      const badgeStyle = hasSpend ? "color:var(--teal); font-weight:600;" : "color:var(--dim);";
+
+      return `<label class="checklist-item" style="display:flex; align-items:center; justify-content:space-between; padding:8px 10px;">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <input type="checkbox" data-settings-acc="${acc.id}" ${checked ? "checked" : ""} />
+          <span>${escapeHtml(acc.name || acc.id)} <span class="hint" style="display:inline;">(${acc.id})</span></span>
+        </div>
+        <span style="font-size:12px; ${badgeStyle}">${hasSpend ? '🔥 ' + spendFormatted : 'Rp 0'}</span>
+      </label>`;
+    }).join("");
+
+    if(accounts.length === 0) {
+      accList.innerHTML = "<p class='hint'>Tidak ada akun iklan ditemukan.</p>";
+    }
+  } catch(e) {
+    accList.innerHTML = `<p class="hint" style="color:var(--coral)">Gagal memuat daftar akun: ${e.message}</p>`;
+  }
+
+  const metricList = document.getElementById("metricChecklist");
+  metricList.innerHTML = OPTIONAL_METRICS.map(m=>` <label class="checklist-item"> <input type="checkbox" data-settings-metric="${m.field}" ${state.visibleColumns[m.field] ? "checked" : ""} /> <span>${m.label}</span> </label> `).join("");
+  document.getElementById("geminiApiKeyInput").value = state.geminiApiKey || "AIzaSyCZHIQS_TtfGqPPIIxIqmXbea6wCWq4nBQ";
+}
+function closeSettings(){ document.getElementById("settingsOverlay").classList.remove("open"); }
+document.getElementById("settingsBtn").addEventListener("click", openSettings);
+document.getElementById("closeSettingsBtn").addEventListener("click", closeSettings);
+document.getElementById("settingsOverlay").addEventListener("click", function(e){ if(e.target === this) closeSettings(); });
+
+document.getElementById("saveSettingsBtn").addEventListener("click", async function(){
+  const newToken = document.getElementById("newAccessToken").value.trim();
+  const newWebhookReload = document.getElementById("webhookUrlReloadInput").value.trim();
+  const newWebhookForm = document.getElementById("webhookUrlFormInput").value.trim();
+  const newGeminiKey = document.getElementById("geminiApiKeyInput").value.trim();
+  hideError("settingsError");
+  
+  state.webhookUrlReload = newWebhookReload;
+  state.webhookUrlForm = newWebhookForm;
+  state.geminiApiKey = newGeminiKey || "AIzaSyCZHIQS_TtfGqPPIIxIqmXbea6wCWq4nBQ";
+  
+  const newVisible = {}; document.querySelectorAll("[data-settings-metric]").forEach(cb=>{ newVisible[cb.dataset.settingsMetric] = cb.checked; }); state.visibleColumns = newVisible;
+  const newAccIds = Array.from(document.querySelectorAll("[data-settings-acc]:checked")).map(cb=>cb.dataset.settingsAcc);
+  if(newAccIds.length > 0) state.selectedAccountIds = newAccIds;
+
+  const btn = this;
+  btn.textContent = "Menyimpan..."; btn.disabled = true;
+  if(newToken){
+    const previousToken = state.accessToken; state.accessToken = newToken;
+    const ok = await fetchAllData();
+    if(ok){ saveSettings(); closeSettings(); } else { state.accessToken = previousToken; showError("settingsError", "Token baru gagal diverifikasi."); }
+  } else {
+    saveSettings(); 
+    await fetchAllData(); 
+    closeSettings();
+  }
+  btn.textContent = "Simpan Pengaturan"; btn.disabled = false;
+});
+
+// ---------- Event wiring ----------
+document.getElementById("requestCodeBtn").addEventListener("click", requestTelegramCode);
+document.getElementById("telegramForm").addEventListener("submit", verifyTelegramCode);
+document.getElementById("loadChartBtn").addEventListener("click", loadChartData);
+document.getElementById("themeToggleBtn").addEventListener("click", toggleTheme);
+document.getElementById("backToLoginBtn").addEventListener("click", function(){ showScreen("telegram"); });
+
+// Gemini AI Auto Fill Event Wiring
+document.getElementById("btnResetAiRaw").addEventListener("click", function() {
+  const rawInput = document.getElementById("aiRawInput");
+  if (rawInput) rawInput.value = "";
+  const errBox = document.getElementById("aiError");
+  if (errBox) errBox.style.display = "none";
+  showToast("Pesan chat pembeli dibersihkan!", "success");
+});
+
+document.getElementById("toggleAiModelBtn").addEventListener("click", function() {
+  const grp = document.getElementById("aiModelSelectGroup");
+  if (grp.style.display === "none" || !grp.style.display) {
+    grp.style.display = "block";
+  } else {
+    grp.style.display = "none";
+  }
+});
+
+document.getElementById("btnAiParse").addEventListener("click", parseChatWithGemini);
+
+// Ekstraktor data pesanan fleksibel dari berbagai jenis respons webhook (NDJSON stream n8n, array, atau JSON biasa)
+function extractOrderDataFromWebhookResponse(rawBody) {
+  if (!rawBody || typeof rawBody !== "string") return null;
+  const trimmed = rawBody.trim();
+
+  // 1. Coba parse langsung jika rawBody berupa single JSON object atau array
+  try {
+    const directObj = JSON.parse(trimmed);
+    if (directObj) {
+      if (Array.isArray(directObj) && directObj.length > 0) {
+        for (let i = directObj.length - 1; i >= 0; i--) {
+          const item = directObj[i];
+          const cand = (item && item.data) ? item.data : item;
+          if (cand && typeof cand === "object" && (cand.nama || cand.whatsapp || cand.alamat || cand.nominal !== undefined)) {
+            return cand;
+          }
+        }
+      }
+      const cand = directObj.data || directObj.output || directObj.result || directObj;
+      if (cand && typeof cand === "object" && (cand.nama || cand.whatsapp || cand.alamat || cand.nominal !== undefined)) {
+        return cand;
+      }
+    }
+  } catch(_) {}
+
+  // 2. Parse jika respons berupa n8n streaming NDJSON (multi-line JSON stream)
+  const lines = trimmed.split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i].trim();
+    if (!line) continue;
+    try {
+      const lineObj = JSON.parse(line);
+      if (lineObj && lineObj.content) {
+        if (typeof lineObj.content === "object" && (lineObj.content.nama || lineObj.content.whatsapp || lineObj.content.nominal !== undefined)) {
+          return lineObj.content;
+        }
+        if (typeof lineObj.content === "string") {
+          let s = lineObj.content.trim();
+          s = s.replace(/```json/gi, "").replace(/```/g, "").trim();
+          if (s.startsWith("{") && s.endsWith("}")) {
+            try {
+              const inner = JSON.parse(s);
+              if (inner && typeof inner === "object" && (inner.nama || inner.whatsapp || inner.alamat || inner.nominal !== undefined)) {
+                return inner;
+              }
+            } catch(_) {}
+          }
+        }
+      }
+      if (lineObj && typeof lineObj === "object" && (lineObj.nama || lineObj.whatsapp || lineObj.alamat || lineObj.nominal !== undefined)) {
+        return lineObj;
+      }
+    } catch(_) {}
+  }
+
+  // 3. Fallback: Cari blok JSON yang memiliki kunci data pesanan
+  const matches = trimmed.match(/\{[\s\S]*?"nama"[\s\S]*?\}/g);
+  if (matches && matches.length > 0) {
+    for (let i = matches.length - 1; i >= 0; i--) {
+      try {
+        let clean = matches[i].replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+        if (clean.startsWith('"{') && clean.endsWith('}"')) {
+          clean = clean.slice(1, -1);
+        }
+        const obj = JSON.parse(clean);
+        if (obj && (obj.nama || obj.whatsapp || obj.nominal !== undefined)) return obj;
+      } catch(_) {}
+    }
+  }
+
+  return null;
+}
+
+// Fungsi pengisian data otomatis ke field formulir WhatsApp
+function applyParsedDataToForm(parsed) {
+  if (!parsed || typeof parsed !== "object") return false;
+  const formWa = document.getElementById("formWa");
+  if (!formWa) return false;
+
+  let filledCount = 0;
+
+  // 1. Nama
+  const namaVal = parsed.nama || parsed.name || parsed.pembeli || parsed.customer_name;
+  if (namaVal) {
+    const el = formWa.querySelector('[name="nama"]');
+    if (el) { el.value = String(namaVal).trim(); filledCount++; }
+  }
+
+  // 2. WhatsApp
+  const waVal = parsed.whatsapp || parsed.no_wa || parsed.phone || parsed.hp || parsed.telepon || parsed.no_hp || parsed.nomor_wa;
+  if (waVal) {
+    let cleanWa = String(waVal).replace(/[^0-9]/g, "");
+    if (cleanWa.startsWith("62")) cleanWa = "0" + cleanWa.substring(2);
+    else if (!cleanWa.startsWith("0") && cleanWa.length >= 9) cleanWa = "0" + cleanWa;
+    const el = formWa.querySelector('[name="whatsapp"]');
+    if (el) { el.value = cleanWa; filledCount++; }
+  }
+
+  // 3. Alamat
+  const alamatVal = parsed.alamat || parsed.address || parsed.alamat_lengkap;
+  if (alamatVal) {
+    const el = formWa.querySelector('[name="alamat"]');
+    if (el) { el.value = String(alamatVal).trim(); filledCount++; }
+  }
+
+  // 4. Kilo
+  const kiloVal = (parsed.kilo !== undefined && parsed.kilo !== null) ? parsed.kilo : (parsed.berat || parsed.weight || parsed.pack);
+  if (kiloVal !== undefined && kiloVal !== null && kiloVal !== "") {
+    const el = formWa.querySelector('[name="kilo"]');
+    if (el) { el.value = parseFloat(kiloVal) || 0.5; filledCount++; }
+  }
+
+  // 5. Nominal (Wajib!)
+  const nomVal = (parsed.nominal !== undefined && parsed.nominal !== null) ? parsed.nominal : (parsed.total || parsed.harga || parsed.amount || parsed.total_bayar || parsed.price);
+  if (nomVal !== undefined && nomVal !== null && nomVal !== "") {
+    const cleanNom = String(nomVal).replace(/[^0-9]/g, "");
+    const el = formWa.querySelector('[name="nominal"]');
+    if (el) { el.value = cleanNom; filledCount++; }
+  }
+
+  // 6. Varian Pedas Sedang
+  const vPedas = parsed.varian_pedas_sedang !== undefined ? parsed.varian_pedas_sedang : (parsed.pedas_sedang !== undefined ? parsed.pedas_sedang : null);
+  if (vPedas !== null && vPedas !== undefined) {
+    const el = formWa.querySelector('[name="varian_pedas_sedang"]');
+    if (el) { el.value = String(vPedas); filledCount++; }
+  }
+
+  // 7. Varian Tidak Pedas
+  const vTidak = parsed.varian_tidak_pedas !== undefined ? parsed.varian_tidak_pedas : (parsed.tidak_pedas !== undefined ? parsed.tidak_pedas : (parsed.original !== undefined ? parsed.original : null));
+  if (vTidak !== null && vTidak !== undefined) {
+    const el = formWa.querySelector('[name="varian_tidak_pedas"]');
+    if (el) { el.value = String(vTidak); filledCount++; }
+  }
+
+  // 8. Varian Ekstra Pedas
+  const vEkstra = parsed.varian_ekstra_pedas !== undefined ? parsed.varian_ekstra_pedas : (parsed.ekstra_pedas !== undefined ? parsed.ekstra_pedas : null);
+  if (vEkstra !== null && vEkstra !== undefined) {
+    const el = formWa.querySelector('[name="varian_ekstra_pedas"]');
+    if (el) { el.value = String(vEkstra); filledCount++; }
+  }
+
+  // 9. Pilihan Tambahan
+  const waNg = document.getElementById("wa_ng");
+  const waBonus = document.getElementById("wa_bonus");
+  const wa250 = document.getElementById("wa_250");
+  if (waNg) waNg.checked = false;
+  if (waBonus) waBonus.checked = false;
+  if (wa250) wa250.checked = false;
+
+  const pil = parsed.pilihan_tambahan || parsed.tambahan || parsed.options || [];
+  if (Array.isArray(pil)) {
+    pil.forEach(item => {
+      const s = String(item).toLowerCase();
+      if (s.includes("ng") && waNg) waNg.checked = true;
+      if (s.includes("bonus") && waBonus) waBonus.checked = true;
+      if (s.includes("250") && wa250) wa250.checked = true;
+    });
+  }
+
+  // 10. Transaksi (COD / BANK TRANSFER)
+  const trx = parsed.transaksi || parsed.metode_pembayaran || parsed.tipe_transaksi;
+  if (trx) {
+    const sTrx = String(trx).toUpperCase();
+    if (sTrx.includes("TRANSFER") || sTrx.includes("BANK")) {
+      const r = formWa.querySelector('[name="transaksi"][value="BANK TRANSFER"]');
+      if (r) r.checked = true;
+    } else {
+      const r = formWa.querySelector('[name="transaksi"][value="COD"]');
+      if (r) r.checked = true;
+    }
+  }
+
+  // 11. Aggregator (KiriminAja / KomShip / Mengantar / Request)
+  const agg = parsed.aggregator || parsed.ekspedisi || parsed.kurir || parsed.jasa_kirim;
+  if (agg) {
+    const sAgg = String(agg).toLowerCase();
+    let matchedRadio = null;
+    if (sAgg.includes("mengantar")) {
+      matchedRadio = formWa.querySelector('[name="aggregator"][value="Mengantar"]');
+    } else if (sAgg.includes("komship")) {
+      matchedRadio = formWa.querySelector('[name="aggregator"][value="KomShip"]');
+    } else if (sAgg.includes("request")) {
+      matchedRadio = formWa.querySelector('[name="aggregator"][value="Request"]');
+    } else if (sAgg.includes("kirim")) {
+      matchedRadio = formWa.querySelector('[name="aggregator"][value="KiriminAja"]');
+    }
+    if (!matchedRadio) {
+      matchedRadio = formWa.querySelector(`[name="aggregator"][value="${agg}"]`) || formWa.querySelector('[name="aggregator"][value="KiriminAja"]');
+    }
+    if (matchedRadio) matchedRadio.checked = true;
+  }
+
+  refreshFormGlows();
+  return filledCount > 0;
+}
+
+async function parseChatWithGemini() {
+  const rawText = document.getElementById("aiRawInput").value.trim();
+  const errBox = document.getElementById("aiError");
+  errBox.style.display = "none";
+
+  if (!rawText) {
+    errBox.textContent = "⚠️ Silakan tempelkan pesan/chat WhatsApp terlebih dahulu!";
+    errBox.style.display = "flex";
+    return;
+  }
+
+  const btn = document.getElementById("btnAiParse");
+  const origText = btn.innerHTML;
+  btn.disabled = true;
+  btn.innerHTML = `<span class="spinner"></span> Mengirim ke Webhook & Mengekstrak Data...`;
+
+  let webhookData = null;
+  let webhookRespText = "";
+
+  // 1. Eksekusi pengiriman ke Webhook URL Kirim Data Form
+  if (state.webhookUrlForm) {
+    try {
+      const wResp = await fetch(state.webhookUrlForm, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          webhookType: "AI_EXTRACT_WA",
+          source: "smart_ai_auto_fill",
+          timestamp: new Date().toISOString(),
+          raw_chat: rawText,
+          chat: rawText,
+          pesan: rawText,
+          text: rawText
+        })
+      });
+
+      const rawBody = await wResp.text();
+      webhookData = extractOrderDataFromWebhookResponse(rawBody);
+
+      if (webhookData) {
+        webhookRespText = JSON.stringify(webhookData, null, 2);
+      } else {
+        try {
+          const j = JSON.parse(rawBody);
+          webhookRespText = JSON.stringify(j, null, 2);
+        } catch(_) {
+          webhookRespText = rawBody || `Status: ${wResp.status} ${wResp.statusText}`;
+        }
+      }
+    } catch(wErr) {
+      webhookRespText = `Gagal mengirim ke Webhook: ${wErr.message}`;
+    }
+  } else {
+    webhookRespText = "⚠️ URL Webhook Form belum diisi di Pengaturan.";
+  }
+
+  // Tampilkan isi respons di kotak Respons Webhook URL Kirim Data Form
+  const aiWebhookRespEl = document.getElementById("aiWebhookResponse");
+  if (aiWebhookRespEl) {
+    aiWebhookRespEl.value = webhookRespText;
+  }
+  state.lastAiWebhookResponse = webhookRespText;
+  saveSettings();
+
+  // 2. Isi kolom formulir otomatis dari data respons webhook
+  let formFilled = false;
+  if (webhookData) {
+    formFilled = applyParsedDataToForm(webhookData);
+  }
+
+  // 3. Fallback cerdas: Jika respons webhook belum mengembalikan format field pesanan, gunakan Gemini AI untuk mengekstrak & mengisi kolom
+  if (!formFilled) {
+    btn.innerHTML = `<span class="spinner"></span> Webhook belum mengisi, memproses dengan AI...`;
+    try {
+      let selectedModel = state.geminiModel || "gemini-2.5-flash";
+      let apiKey = state.geminiApiKey || "AIzaSyCZHIQS_TtfGqPPIIxIqmXbea6wCWq4nBQ";
+      if (!apiKey || apiKey === "iZatokengemini") {
+        apiKey = "AIzaSyCZHIQS_TtfGqPPIIxIqmXbea6wCWq4nBQ";
+        state.geminiApiKey = apiKey;
+        saveSettings();
+      }
+
+      const prompt = `Kamu adalah AI ekstrator data order dari chat WhatsApp ke formulir penjualan.
+Tugasmu adalah menganalisis teks chat WhatsApp berikut dan mengembalikan data dalam format JSON murni TANPA MARKDOWN (tanpa backtick \`\`\`json).
+
+Gunakan aturan ekstraksi berikut:
+1. "nama": Nama lengkap penerima/pembeli.
+2. "whatsapp": Nomor HP/WA pembeli berawalan digit 08xxx.
+3. "alamat": Alamat pengiriman lengkap penerima.
+4. "nominal": Angka total pembayaran dalam Rupiah murni tanpa titik/koma/tulisan (misal "82 rb" -> 82000). WAJIB terisi.
+5. "kilo": Berat total dalam kg (Angka desimal, default 0.5 per pack).
+6. "varian_pedas_sedang": Jumlah pack Pedas Sedang (angka 0-6).
+7. "varian_tidak_pedas": Jumlah pack Tidak Pedas (angka 0-6).
+8. "varian_ekstra_pedas": Jumlah pack Ekstra Pedas (angka 0-6).
+9. "pilihan_tambahan": Array item ["NG", "BONUS", "Kemasan 250 Gram"].
+10. "transaksi": "COD" atau "BANK TRANSFER".
+11. "aggregator": "KiriminAja", "KomShip", "Mengantar", atau "Request".
+
+Format balasan WAJIB JSON murni seperti ini:
+{
+  "nama": "Suhartanto",
+  "whatsapp": "081337461756",
+  "alamat": "Jl.Soekarno. Hatta. Sukodono. Lumajang",
+  "kilo": 0.5,
+  "nominal": 79000,
+  "varian_pedas_sedang": 1,
+  "varian_tidak_pedas": 0,
+  "varian_ekstra_pedas": 0,
+  "pilihan_tambahan": [],
+  "transaksi": "COD",
+  "aggregator": "KiriminAja"
+}
+
+Teks Chat WhatsApp:
+"""
+${rawText}
+"""`;
+
+      let response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${selectedModel}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+      });
+      let json = await response.json();
+
+      if (json.error && (json.error.code === 404 || String(json.error.message).toLowerCase().includes("not found"))) {
+        selectedModel = "gemini-2.5-flash";
+        state.geminiModel = "gemini-2.5-flash";
+        saveSettings();
+        response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+        });
+        json = await response.json();
+      }
+
+      if (json.candidates?.[0]?.content?.parts?.[0]?.text) {
+        let textResp = json.candidates[0].content.parts[0].text;
+        textResp = textResp.replace(/```json/gi, "").replace(/```/g, "").trim();
+        const geminiParsed = JSON.parse(textResp);
+        if (geminiParsed) {
+          formFilled = applyParsedDataToForm(geminiParsed);
+        }
+      }
+    } catch(geminiErr) {
+      console.warn("Fallback AI parse error:", geminiErr);
+    }
+  }
+
+  // Selesai: Tampilkan notifikasi status
+  const formWa = document.getElementById("formWa");
+  const currentNom = formWa ? formWa.querySelector('[name="nominal"]')?.value : "";
+  if (formFilled) {
+    if (!currentNom || currentNom === "0") {
+      showToast("Kolom terisi! Jangan lupa isi 💰 Nominal Pembelian (Rp)", "warning");
+    } else {
+      showToast("Data berhasil diekstrak & seluruh kolom form terisi!", "success");
+    }
+  } else {
+    errBox.textContent = "⚠️ Webhook berhasil terkirim, namun format respons data order belum terbaca. Cek respons webhook di bawah.";
+    errBox.style.display = "flex";
+  }
+
+  btn.disabled = false;
+  btn.innerHTML = origText;
+}
+
+document.getElementById("resultEventPicker").addEventListener("change", function(){ state.resultActionType = this.value; saveSettings(); recomputeResults(); render(); });
+
+document.getElementById("datePresetApp").addEventListener("change", async function(){
+  if(this.value === "custom") {
+    document.getElementById("customDateOverlay").classList.add("open");
+    const today = new Date().toISOString().split('T')[0];
+    document.getElementById("customSinceDate").value = state.customSince || today; document.getElementById("customUntilDate").value = state.customUntil || today;
+  } else {
+    state.datePreset = this.value;
+    state.autoOpenedWaOnZeroSpend = true;
+    saveSettings();
+    await autoSelectSpendingAccounts();
+    fetchAllData();
+  }
+});
+document.getElementById("closeCustomDateBtn").addEventListener("click", () => { document.getElementById("customDateOverlay").classList.remove("open"); document.getElementById("datePresetApp").value = state.datePreset; });
+document.getElementById("applyCustomDateBtn").addEventListener("click", async () => {
+  state.customSince = document.getElementById("customSinceDate").value; state.customUntil = document.getElementById("customUntilDate").value;
+  state.datePreset = "custom"; state.autoOpenedWaOnZeroSpend = true; saveSettings(); document.getElementById("customDateOverlay").classList.remove("open");
+  await autoSelectSpendingAccounts();
+  fetchAllData();
+});
+document.getElementById("refreshSeconds").addEventListener("change", function(){ state.refreshSeconds = Number(this.value); state.secondsLeft = state.refreshSeconds; saveSettings(); resetTimers(); });
+document.querySelectorAll(".metric-card[data-field]").forEach(el=>{ el.addEventListener("click", ()=> handleSort(el.dataset.field)); });
+document.getElementById("refreshBtn").addEventListener("click", () => {
+  state.autoOpenedWaOnZeroSpend = true;
+  fetchAllData();
+});
+document.getElementById("disconnectBtn").addEventListener("click", function(){
+  clearInterval(state.refreshTimer); clearInterval(state.countdownTimer); stopOdaClock(); state.telegramVerified = false; state.pendingCode = null; document.getElementById("tgCode").value = ""; hideError("appError"); showScreen("telegram");
+});
+
+// ---------- Input Glow/Blink Logic ----------
+function updateInputGlow(el) {
+  if (el.type === "checkbox" || el.type === "radio" || el.type === "submit" || el.type === "button") return;
+  if (el.id && el.id.startsWith("admin")) return; // Skip admin code input
+  
+  if (el.value && el.value.trim() !== "") {
+    el.classList.add("input-filled");
+  } else {
+    el.classList.remove("input-filled");
+  }
+}
+function refreshFormGlows() {
+  document.querySelectorAll("form input, form textarea, form select").forEach(updateInputGlow);
+}
+document.addEventListener("input", (e) => {
+  if (isRupiahInput(e.target)) {
+    cleanRupiahInput(e.target);
+  }
+  if (e.target.matches("form input, form textarea, form select")) {
+    updateInputGlow(e.target);
+  }
+});
+document.addEventListener("paste", (e) => {
+  if (isRupiahInput(e.target)) {
+    setTimeout(() => {
+      cleanRupiahInput(e.target);
+      updateInputGlow(e.target);
+      if (e.target.id === 'pemasukanKotor') calculateMarketplace('kotor');
+      else if (e.target.id === 'potonganMarketplace') calculateMarketplace('potongan');
+      else if (e.target.id === 'estimasiDanaCair') calculateMarketplace('danaCair');
+    }, 0);
+  }
+});
+document.addEventListener("change", (e) => {
+  if (e.target.matches("form input, form textarea, form select")) {
+    updateInputGlow(e.target);
+  }
+});
+
+// ---------- Init ----------
+loadSettings();
+document.documentElement.setAttribute("data-theme", state.theme);
+document.getElementById("datePresetApp").value = state.datePreset;
+document.getElementById("refreshSeconds").value = String(state.refreshSeconds);
+showScreen("telegram");
+
+// Paksa kolom input password kosong saat inisialisasi untuk memblokir autofill cache browser
+document.getElementById("tgCode").value = "";
+document.getElementById("tgBotToken").value = "";
+document.getElementById("accessTokenInput").value = "";
+const adminWa = document.getElementById("adminWa"); if(adminWa) adminWa.value = "";
+const adminMp = document.getElementById("adminMp"); if(adminMp) adminMp.value = "";
+const adminAds = document.getElementById("adminAds"); if(adminAds) adminAds.value = "";
+const adminRet = document.getElementById("adminRet"); if(adminRet) adminRet.value = "";
+const newAccessToken = document.getElementById("newAccessToken"); if(newAccessToken) newAccessToken.value = "";
+
+const aiWebhookRespInit = document.getElementById("aiWebhookResponse");
+if(aiWebhookRespInit && state.lastAiWebhookResponse) {
+  aiWebhookRespInit.value = state.lastAiWebhookResponse;
+}
+
+refreshFormGlows();
+</script>
+</body>
+</html>
