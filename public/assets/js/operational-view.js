@@ -439,26 +439,32 @@
           <div class="section-title" style="margin-top:0">🤝 Form Closing WhatsApp <span class="badge b-settled">Pisah Ongkir &amp; Fee COD</span></div>
 
           <div class="form-step">
-            <div class="step-head"><span class="step-title"><span class="step-num">1</span> Data Pembeli &amp; Pengiriman</span></div>
+            <div class="step-head"><span class="step-title"><span class="step-num">1</span> Data Pembeli &amp; Alamat</span></div>
             <div class="form-grid">
               <div><label>Tanggal Order</label><input type="date" name="order_date" value="${today()}" required /></div>
               <div><label>Nama Pembeli</label><input name="customer_name" placeholder="Nama lengkap..." required /></div>
               <div><label>Nomor WhatsApp</label><input name="customer_wa" placeholder="08... / 628..." required /></div>
-              <div><label>Kurir</label><input name="courier" placeholder="J&T, JNE, IDEXPRESS..." /></div>
               <div class="full"><label>Alamat Lengkap</label><textarea name="customer_address" rows="2" placeholder="Jalan, RT/RW, Kel/Kec, Kota & patokan..."></textarea></div>
             </div>
           </div>
 
           <div class="form-step">
-            <div class="step-head"><span class="step-title"><span class="step-num">2</span> Pembayaran, Ongkir &amp; Nominal</span></div>
+            <div class="step-head"><span class="step-title"><span class="step-num">2</span> Metode Pembayaran &amp; Nominal</span></div>
             <div class="form-grid">
               <div>
                 <label>Metode Pembayaran</label>
                 <div class="pay-pills">
-                  <label class="pay-pill"><input type="radio" name="payment_method" value="COD" checked /> 💵 COD</label>
-                  <label class="pay-pill"><input type="radio" name="payment_method" value="BANK_TRANSFER" /> 🏦 Transfer</label>
+                  <label class="pay-pill" data-paymode="cod"><input type="radio" name="payment_method" value="COD" checked /> 💵 COD</label>
+                  <label class="pay-pill" data-paymode="transfer"><input type="radio" name="payment_method" value="BANK_TRANSFER" /> 🏦 Transfer</label>
                 </div>
               </div>
+              <div><label>Nominal Total Pembeli (Rp, inc. Ongkir)</label><input type="number" name="gross_amount" placeholder="110000" required /></div>
+            </div>
+          </div>
+
+          <div class="form-step">
+            <div class="step-head"><span class="step-title"><span class="step-num">3</span> Pengiriman &amp; Ongkir</span></div>
+            <div class="form-grid">
               <div>
                 <label>Aggregator Pengiriman</label>
                 <select name="aggregator">
@@ -469,14 +475,14 @@
                   <option value="Direct">Direct (Non-COD)</option>
                 </select>
               </div>
-              <div><label>Nominal Total Pembeli (Rp, inc. Ongkir)</label><input type="number" name="gross_amount" placeholder="110000" required /></div>
+              <div><label>Kurir</label><input name="courier" placeholder="J&T, JNE, IDEXPRESS..." /></div>
               <div><label>Ongkir Ekspedisi (Rp)</label><input type="number" name="shipping_cost" placeholder="14000" value="0" required /></div>
             </div>
           </div>
 
           <div class="form-step">
             <div class="step-head">
-              <span class="step-title"><span class="step-num">3</span> Rincian SKU / Kemasan &amp; Bonus/NG</span>
+              <span class="step-title"><span class="step-num">4</span> Rincian SKU / Kemasan &amp; Bonus/NG</span>
               <button type="button" class="btn btn-secondary" id="btnAddSkuRow" style="padding:5px 11px;font-size:12px">+ Tambah Item</button>
             </div>
             <div class="table-wrap"><table class="items-table">
@@ -486,10 +492,22 @@
           </div>
 
           <div class="calc-box calc-box-pro" id="waCalcBox">
-            <div><span>Omzet Total Pembeli</span><b id="cGross">Rp0</b></div>
-            <div><span>Ongkir Ekspedisi</span><b id="cShip">Rp0</b></div>
-            <div><span>Estimasi Fee COD</span><b id="cFee">Rp0</b></div>
-            <div><span>Estimasi Dana Cair Bersih</span><b class="pos" id="cNet">Rp0</b></div>
+            <div class="calc-item">
+              <span>Omzet Total Pembeli <span class="pay-mode-badge" id="badgeGross"></span></span>
+              <b id="cGross" class="num-anim">Rp0</b>
+            </div>
+            <div class="calc-item">
+              <span>Ongkir Ekspedisi <span class="pay-mode-badge" id="badgeShip"></span></span>
+              <b id="cShip" class="num-anim">Rp0</b>
+            </div>
+            <div class="calc-item">
+              <span>Estimasi Fee COD <span class="pay-mode-badge" id="badgeFee"></span></span>
+              <b id="cFee" class="num-anim">Rp0</b>
+            </div>
+            <div class="calc-item highlight">
+              <span>Estimasi Dana Cair Bersih <span class="pay-mode-badge" id="badgeNet"></span></span>
+              <b class="pos num-anim" id="cNet">Rp0</b>
+            </div>
           </div>
 
           <div style="margin-top:16px;display:flex;justify-content:flex-end">
@@ -539,16 +557,39 @@
       const d = readForm(form);
       const gross = Number(d.gross_amount || 0);
       const ship = Number(d.shipping_cost || 0);
+      const isCod = d.payment_method === "COD";
       const aggMap = state.bootstrap.settings?.aggregator_fees || {};
       let fee = 0;
-      if (d.payment_method === "COD" && gross > 0) {
+      if (isCod && gross > 0) {
         const rule = aggMap[d.aggregator] || { cod_fee_pct: 3, min_fee: 0 };
         fee = Math.max(Number(rule.min_fee || 0), Math.round((gross * Number(rule.cod_fee_pct || 0)) / 100));
       }
-      $("#cGross", body).textContent = rp(gross);
-      $("#cShip", body).textContent = "-" + rp(ship);
-      $("#cFee", body).textContent = "-" + rp(fee);
-      $("#cNet", body).textContent = rp(gross - ship - fee);
+      const net = gross - ship - fee;
+
+      const setNum = (sel, val, sign = "") => {
+        const el = $(sel, body);
+        if (!el) return;
+        const next = sign + rp(Math.abs(val));
+        if (el.textContent !== next) {
+          el.textContent = next;
+          el.classList.remove("num-flash");
+          void el.offsetWidth;
+          el.classList.add("num-flash");
+        }
+      };
+      setNum("#cGross", gross);
+      setNum("#cShip", ship, ship > 0 ? "-" : "");
+      setNum("#cFee", fee, fee > 0 ? "-" : "");
+      setNum("#cNet", net, net < 0 ? "-" : "");
+
+      const badgeCls = isCod ? "pay-mode-badge cod" : "pay-mode-badge transfer";
+      const badgeTxt = isCod ? "💵 COD" : "🏦 Transfer";
+      ["#badgeGross", "#badgeShip", "#badgeFee", "#badgeNet"].forEach((sel) => {
+        const el = $(sel, body);
+        if (el) { el.className = badgeCls; el.textContent = badgeTxt; }
+      });
+      const box = $("#waCalcBox", body);
+      if (box) box.dataset.mode = isCod ? "cod" : "transfer";
     };
 
     $("#btnAddSkuRow", body).onclick = () => { waItems.push({ sku_code: skus[0]?.sku_code || "PEDAS_250G", qty: 1, bonus_type: "REGULAR" }); renderItems(); };
