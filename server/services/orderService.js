@@ -5,8 +5,21 @@ const { calculateOrderFinancials, getSettingsMap, getActiveSkus } = require("./p
 const { getEffectiveSkusForDate } = require("./ingredientHppService");
 const { createRecord, updateRecord, deleteRecord } = require("./crud");
 
+/**
+ * Normalisasi nomor WhatsApp ke format internasional tanpa "+": "62" + nomor tanpa 0 di depan.
+ * Contoh: "+628-1338740817" / "081338740817" / "81338740817" -> "6281338740817"
+ */
+function normalizeWa(v) {
+  const digits = String(v ?? "").replace(/\D/g, "");
+  if (!digits) return null;
+  if (digits.startsWith("62")) return digits;
+  if (digits.startsWith("0")) return "62" + digits.slice(1);
+  if (digits.startsWith("8")) return "62" + digits;
+  return digits;
+}
+
 const ORDER_COLUMNS = [
-  "external_order_id", "channel_code", "parent_channel", "order_date", "customer_name", "customer_wa",
+  "external_order_id", "channel_code", "parent_channel", "order_date", "source_order_date", "customer_name", "customer_wa",
   "customer_address", "payment_method", "aggregator", "courier", "resi_number", "items_summary", "items_json",
   "total_weight_kg", "gross_amount", "shipping_cost", "platform_or_cod_fee", "other_deductions",
   "estimated_net_payout", "actual_net_payout", "total_hpp_product", "total_hpp_bonus", "total_packing_cost",
@@ -52,8 +65,9 @@ async function buildOrderRow(input, existing = null) {
     channel_code: fin.channel_code,
     parent_channel: fin.parent_channel,
     order_date: merged.order_date || new Date().toISOString().split("T")[0],
+    source_order_date: merged.source_order_date || null,
     customer_name: merged.customer_name || "Pembeli",
-    customer_wa: merged.customer_wa || null,
+    customer_wa: normalizeWa(merged.customer_wa),
     customer_address: merged.customer_address || null,
     payment_method: fin.payment_method,
     aggregator: fin.aggregator,
@@ -148,24 +162,105 @@ const ID_PATTERNS = [/no\.? ?pesanan/, /id pesanan/, /id pemesanan/, /order id/,
 const PAYOUT_PATTERNS = [/penghasilan akhir/, /total penghasilan/, /settlement amount/, /total settlement/, /dana cair/, /jumlah cair/, /pencairan/, /payout/, /net amount/, /actual_net_payout/, /amount/];
 const STATUS_PATTERNS = [/status/];
 
+// Terima rows sebagai array, string JSON (multipart), atau objek berindeks.
+function toRowsArray(input) {
+  if (!input) return [];
+  if (Array.isArray(input)) return input;
+  if (typeof input === "string") {
+    try {
+      const parsed = JSON.parse(input);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) {
+      return [];
+    }
+  }
+  if (typeof input === "object") return Object.values(input);
+  return [];
+}
+
+// ---- Parser "Nomor Referensi SKU" khas Shopee (satu order = beberapa baris) ----
+// Contoh nyata: 1ORI / 500-ORI = 500g Pedas Sedang 1 pack · 2ORI = 2 pack · 2XP = Ekstra Pedas 2 pack.
+// Baris tanpa kode SKU + subtotal 0 adalah bonus -> diabaikan (tidak diimpor).
+function parseShopeeRefSku(refRaw, varText) {
+  const ref = String(refRaw || "").trim().toUpperCase();
+  const variasi = String(varText || "").toLowerCase();
+  if (!ref) return null;
+  // Ukuran: pakai kode bila menyebut 100/250/500, jika tidak deteksi dari nama variasi
+  let size = null;
+  if (/100/.test(ref)) size = "100G";
+  else if (/250/.test(ref)) size = "250G";
+  else if (/500/.test(ref)) size = "500G";
+  else if (/100\s*g/.test(variasi)) size = "100G";
+  else if (/250\s*g/.test(variasi)) size = "250G";
+  else size = "500G"; // paket Shopee umumnya 500g
+  // Rasa: "XP" pada kode = Ekstra Pedas; selain itu ikuti nama variasi (Pedas Sedang/Ori -> PEDAS)
+  const flavor = /\bXP\b|ekstra|extra/.test(ref + " " + variasi)
+    ? "EKS"
+    : /tidak pedas|non pedas/.test(variasi)
+      ? "ORI"
+      : "PEDAS";
+  // Jumlah pack: digit tunggal di DEPAN kode (mis. "2ORI"=2, "2XP"=2). "500-ORI" bukan jumlah.
+  const packs = /^(\d)(?!\d)/.test(ref) ? parseInt(ref[0], 10) : 1;
+  return { sku_code: `${flavor}_${size}`, packs };
+}
+
 async function importMarketplaceRows(rows, { marketplace, actor, dryRun }) {
+  rows = toRowsArray(rows);
+
+  // File Shopee memakai BEBERAPA baris per order (baris SKU + baris bonus ber-subtotal 0).
+  // Gabungkan tiap order menjadi satu, lalu isi otomatis Rincian SKU/Kemasan & Qty dari
+  // kolom "Nomor Referensi SKU" + "Jumlah". Baris bonus (tanpa kode SKU) diabaikan.
+  const sample = rows[0];
+  if (sample && sample.external_order_id === undefined) {
+    const refSkuKey = findKey(sample, [/nomor referensi sku/, /sku reference/, /seller sku/, /^sku$/]);
+    const idKey0 = findKey(sample, ID_PATTERNS);
+    const varKey0 = findKey(sample, [/nama variasi/, /variasi/, /variation/]);
+    const qtyKey0 = findKey(sample, [/^jumlah$/]);
+    if (refSkuKey && idKey0) {
+      const groups = new Map();
+      for (const r of rows) {
+        const id = String(r[idKey0] || "").trim();
+        if (!id) continue;
+        if (!groups.has(id)) groups.set(id, []);
+        groups.get(id).push(r);
+      }
+      rows = [...groups.values()].map((group) => {
+        const bySku = new Map();
+        for (const r of group) {
+          const mapped = parseShopeeRefSku(r[refSkuKey], varKey0 ? r[varKey0] : "");
+          if (!mapped) continue; // baris bonus / tanpa kode SKU
+          const qty = (parseInt(String((qtyKey0 ? r[qtyKey0] : "") || "1").replace(/[^0-9]/g, ""), 10) || 1) * mapped.packs;
+          bySku.set(mapped.sku_code, (bySku.get(mapped.sku_code) || 0) + qty);
+        }
+        const items = [...bySku.entries()].map(([sku_code, qty]) => ({ sku_code, qty, bonus_type: "REGULAR" }));
+        return { ...group[0], items };
+      });
+    }
+  }
+
   const results = { created: 0, skipped: 0, errors: [], preview: [] };
   for (const r of rows) {
-    const idKey = findKey(r, ID_PATTERNS);
+    // Baris dari tabel Pertinjau (dikirim ulang klien) memakai nama field internal kita sendiri.
+    // Deteksi lebih dulu, supaya tidak salah dibaca oleh pola kolom Excel (mis. "tanggal").
+    const isInternal = r.external_order_id !== undefined;
+    const idKey = isInternal ? "external_order_id" : findKey(r, ID_PATTERNS);
     const extId = idKey ? String(r[idKey]).trim() : "";
     if (!extId) { results.skipped++; continue; }
-    const subtotalKey = findKey(r, [/subtotal pesanan/, /subtotal/, /harga awal/, /total harga produk/, /sku subtotal/]);
-    const totalKey = findKey(r, [/total pembayaran/, /total bayar/, /order amount/]);
-    const payoutKey = findKey(r, [/penghasilan akhir/, /estimasi penghasilan/, /settlement/, /dana cair/]);
-    const methodKey = findKey(r, [/metode pembayaran/, /payment method/]);
-    const dateKey = findKey(r, [/waktu pesanan dibuat/, /tanggal pesanan/, /created time/, /order date/, /tanggal/]);
-    const varKey = findKey(r, [/nama variasi/, /variasi/, /variation/, /nama produk/, /product name/, /seller sku/, /^sku$/]);
-    const qtyKey = findKey(r, [/^jumlah$/, /qty/, /quantity/]);
+    const subtotalKey = isInternal ? "gross_amount" : findKey(r, [/subtotal pesanan/, /subtotal/, /harga awal/, /total harga produk/, /sku subtotal/]);
+    const totalKey = isInternal ? "gross_amount" : findKey(r, [/total pembayaran/, /total bayar/, /order amount/]);
+    const payoutKey = isInternal ? "estimated_net_payout" : findKey(r, [/penghasilan akhir/, /estimasi penghasilan/, /settlement/, /dana cair/]);
+    const methodKey = isInternal ? "payment_method" : findKey(r, [/metode pembayaran/, /payment method/]);
+    const dateKey = isInternal ? "source_order_date" : findKey(r, [/waktu pesanan dibuat/, /tanggal pesanan/, /created time/, /order date/, /tanggal/]);
+    const varKey = isInternal ? null : findKey(r, [/nama variasi/, /variasi/, /variation/, /nama produk/, /product name/, /seller sku/, /^sku$/]);
+    const qtyKey = isInternal ? null : findKey(r, [/^jumlah$/, /qty/, /quantity/]);
     const gross = parseMoney(subtotalKey ? r[subtotalKey] : null) ?? parseMoney(totalKey ? r[totalKey] : null) ?? 0;
     const payout = parseMoney(payoutKey ? r[payoutKey] : null);
     const method = methodKey ? String(r[methodKey]) : "";
-    let orderDate = dateKey ? String(r[dateKey]).slice(0, 10) : "";
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(orderDate)) orderDate = new Date().toISOString().split("T")[0];
+    let fileOrderDate = dateKey ? String(r[dateKey]).slice(0, 10) : "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fileOrderDate)) fileOrderDate = "";
+    // Order hari ini: batch upload dianggap masuk hari ini untuk Live & Rekap Produksi,
+    // sedangkan tanggal asli dari file tetap disimpan di kolom source_order_date.
+    const orderDate = new Date().toISOString().split("T")[0];
 
     let mp = marketplace;
     if (!mp || mp === "auto") mp = /^\d{15,20}$/.test(extId) ? "Tiktok Shop" : "Shopee";
@@ -189,18 +284,29 @@ async function importMarketplaceRows(rows, { marketplace, actor, dryRun }) {
       parsedItems = [{ sku_code: `${flavorPrefix}_${sizeCode}`, qty: parsedQty, bonus_type: "REGULAR" }];
     }
 
+    // Baris yang dikirim ulang dari tabel Pertinjau membawa `items` eksplisit (SKU/Qty pilihan user).
+    // Bila ada, pakai apa adanya dan gantikan hasil auto-deteksi dari kolom Excel.
+    const explicitItems = Array.isArray(r.items)
+      ? r.items
+          .filter((i) => i && i.sku_code && Number(i.qty) > 0)
+          .map((i) => ({ sku_code: String(i.sku_code), qty: Math.max(1, parseInt(i.qty, 10) || 1), bonus_type: i.bonus_type || "REGULAR" }))
+      : null;
+    const items = explicitItems && explicitItems.length > 0 ? explicitItems : parsedItems;
+    const paymentMethod = /cod|bayar di tempat/i.test(method) ? "COD" : "ONLINE_PAYMENT";
+
     const input = {
       external_order_id: extId,
       marketplace: mp,
       order_date: orderDate,
+      source_order_date: fileOrderDate || null,
       customer_name: `Pembeli ${mp} #${extId.slice(-6)}`,
-      payment_method: /cod|bayar di tempat/i.test(method) ? "COD" : "ONLINE_PAYMENT",
+      payment_method: paymentMethod,
       gross_amount: gross,
       estimated_net_payout: payout !== null ? payout : undefined,
       kemasan_varian: kemasanVarian,
-      ...(parsedItems ? { items: parsedItems } : {})
+      ...(items && items.length ? { items } : {})
     };
-    results.preview.push({ external_order_id: extId, marketplace: mp, gross_amount: gross, estimated_net_payout: payout });
+    results.preview.push({ external_order_id: extId, marketplace: mp, gross_amount: gross, estimated_net_payout: payout, payment_method: paymentMethod, order_date: orderDate, source_order_date: fileOrderDate || null, items: items || [] });
     if (dryRun) continue;
     try {
       const dup = await query("SELECT id FROM orders WHERE external_order_id = $1", [extId]);
@@ -270,6 +376,6 @@ async function reconcileSettlementRows(rows, { actor, dryRun, settledDate, sourc
 }
 
 module.exports = {
-  ORDER_COLUMNS, createOrder, updateOrder, deleteOrder, buildOrderRow,
+  ORDER_COLUMNS, createOrder, updateOrder, deleteOrder, buildOrderRow, normalizeWa,
   readSheetRows, importMarketplaceRows, reconcileSettlementRows, parseMoney
 };

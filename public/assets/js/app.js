@@ -162,6 +162,16 @@ window.ODA = (function () {
   }
 
   // ---------- Navigation ----------
+  function setMobileMenu(open) {
+    const panel = $("#navPanel"), btn = $("#btnMenu"), scrim = $("#navScrim");
+    if (!panel || !btn) return;
+    panel.classList.toggle("open", open);
+    btn.classList.toggle("open", open);
+    btn.setAttribute("aria-expanded", String(open));
+    if (scrim) scrim.classList.toggle("show", open);
+  }
+  const closeMobileMenu = () => setMobileMenu(false);
+
   function renderNav() {
     $("#navList").innerHTML = NAV.filter((n) => !n.topRightOnly && can(n.perm)).map((n) =>
       `<button class="nav-btn ${state.view === n.id ? "active" : ""}" data-nav="${n.id}">${n.icon} ${n.label}</button>`).join("");
@@ -171,6 +181,10 @@ window.ODA = (function () {
       setBtn.classList.remove("hidden");
       setBtn.classList.toggle("active", state.view === "settings");
     }
+    const setMenuBtn = $("#btnSettingsMenu");
+    if (setMenuBtn) setMenuBtn.classList.toggle("active", state.view === "settings");
+    const themeItem = $("#btnThemeMenu");
+    if (themeItem) themeItem.classList.toggle("on", state.theme === "dark");
     const roleLabel = { owner: "Owner", finance: "Finance", advertiser: "Advertiser", cs: "CS / Admin" }[state.user.role];
     $("#userBadge").innerHTML = `<b>${esc(state.user.display_name || state.user.username)}</b><br><span class="hint">${roleLabel}</span>`;
   }
@@ -181,6 +195,7 @@ window.ODA = (function () {
     state.view = id;
     localStorage.setItem("oda_view", id);
     renderNav();
+    closeMobileMenu();
     const nav = NAV.find((n) => n.id === id);
     $("#pageTitle").textContent = nav ? nav.label : "";
     const root = $("#view");
@@ -212,14 +227,37 @@ window.ODA = (function () {
     navigate(localStorage.getItem("oda_view") || "pnl");
   }
 
+  function toggleTheme() {
+    state.theme = state.theme === "light" ? "dark" : "light";
+    localStorage.setItem("oda_theme", state.theme);
+    document.documentElement.setAttribute("data-theme", state.theme);
+    const themeItem = $("#btnThemeMenu");
+    if (themeItem) themeItem.classList.toggle("on", state.theme === "dark");
+    if (state.view) navigate(state.view);
+  }
+
+  async function doLogout() {
+    await api("/auth/logout", { method: "POST" }).catch(() => {});
+    state.user = null;
+    closeMobileMenu();
+    showLogin();
+  }
+
   function bindGlobal() {
     document.documentElement.setAttribute("data-theme", state.theme);
-    $("#btnTheme").onclick = () => {
-      state.theme = state.theme === "light" ? "dark" : "light";
-      localStorage.setItem("oda_theme", state.theme);
-      document.documentElement.setAttribute("data-theme", state.theme);
-      if (state.view) navigate(state.view);
+    $("#btnTheme").onclick = toggleTheme;
+    $("#btnThemeMenu").onclick = toggleTheme;
+    $("#btnMenu").onclick = () => {
+      const panel = $("#navPanel");
+      setMobileMenu(panel ? !panel.classList.contains("open") : false);
     };
+    $("#navScrim").onclick = closeMobileMenu;
+    $("#btnSettingsMenu").onclick = () => navigate("settings");
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMobileMenu(); });
+    document.addEventListener("click", (e) => {
+      const panel = $("#navPanel"), btn = $("#btnMenu");
+      if (panel && panel.classList.contains("open") && !panel.contains(e.target) && (!btn || !btn.contains(e.target))) closeMobileMenu();
+    });
     $("#modalClose").onclick = closeModal;
     $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
 
@@ -335,7 +373,8 @@ window.ODA = (function () {
         shakeLogin();
       }
     };
-    $("#btnLogout").onclick = async () => { await api("/auth/logout", { method: "POST" }).catch(() => {}); state.user = null; showLogin(); };
+    $("#btnLogout").onclick = doLogout;
+    $("#btnLogoutMenu").onclick = doLogout;
     $("#btnSettingsTop").onclick = () => navigate("settings");
     setInterval(() => { if (state.user) refreshStatus(); }, 15000);
   }

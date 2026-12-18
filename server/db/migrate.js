@@ -151,6 +151,10 @@ async function migrateAndSeed() {
   try {
     await query(`ALTER TABLE users_access ADD COLUMN IF NOT EXISTS custom_permissions JSONB`);
   } catch (_) {}
+  try {
+    // Tanggal asli dari file batch upload marketplace (tanggal live/rekap memakai order_date = hari upload)
+    await query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS source_order_date DATE`);
+  } catch (_) {}
 
   // 4b. Ensure the app's DB role has full privileges on the schema/tables it just used.
   if (status.mode === "postgresql") {

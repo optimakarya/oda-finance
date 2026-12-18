@@ -306,7 +306,7 @@ router.post("/orders/:id/mark-rts", requirePermission("orders"), wrap(async (req
   const rts = await createRecord("returns_rts", {
     order_id: o.id, external_order_id: o.external_order_id, return_date: b.return_date || today(),
     channel_code: o.channel_code, parent_channel: o.parent_channel, aggregator: o.aggregator, courier: o.courier,
-    customer_name: o.customer_name, customer_wa: o.customer_wa, weight_kg: o.total_weight_kg, lost_gross_omzet: o.gross_amount,
+    customer_name: o.customer_name, customer_wa: orderSvc.normalizeWa(o.customer_wa), weight_kg: o.total_weight_kg, lost_gross_omzet: o.gross_amount,
     outbound_shipping_loss: outbound, return_shipping_loss: retShip, damaged_packing_loss: packing,
     damaged_product_hpp_loss: hppLoss, is_restocked: restocked, total_real_loss: outbound + retShip + packing + hppLoss,
     notes: b.notes || "Ditandai RTS dari tabel pesanan", admin_code: req.user.username
@@ -315,9 +315,11 @@ router.post("/orders/:id/mark-rts", requirePermission("orders"), wrap(async (req
 }));
 
 router.post("/orders/import-marketplace", requirePermission("orders"), upload.single("file"), wrap(async (req, res) => {
+  const marketplace = String(req.body.marketplace || "").trim();
+  if (!marketplace) return res.status(400).json({ error: "Pilih Marketplace terlebih dahulu sebelum import." });
   const rows = req.file ? orderSvc.readSheetRows(req.file.buffer) : (req.body.rows || []);
   const dryRun = String(req.body.dryRun || req.query.dryRun || "false") === "true";
-  res.json(await orderSvc.importMarketplaceRows(rows, { marketplace: req.body.marketplace || "auto", actor: req.user, dryRun }));
+  res.json(await orderSvc.importMarketplaceRows(rows, { marketplace, actor: req.user, dryRun }));
 }));
 
 // ============ FINANCE: SETTLEMENT ============
@@ -413,7 +415,8 @@ function computeRtsRow(b) {
   const hpp = restocked ? 0 : Number(b.damaged_product_hpp_loss || 0);
   const ch = b.channel_code || "WA_COD";
   return {
-    ...pickColumns(b, ["order_id", "external_order_id", "aggregator", "courier", "customer_name", "customer_wa", "notes"]),
+    ...pickColumns(b, ["order_id", "external_order_id", "aggregator", "courier", "customer_name", "notes"]),
+    customer_wa: orderSvc.normalizeWa(b.customer_wa),
     return_date: b.return_date || today(), channel_code: ch, parent_channel: parentMap[ch] || "OTHER",
     weight_kg: Number(b.weight_kg || 0), lost_gross_omzet: Number(b.lost_gross_omzet || 0),
     outbound_shipping_loss: outbound, return_shipping_loss: ret, damaged_packing_loss: pack,

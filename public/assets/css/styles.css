@@ -143,6 +143,19 @@ button{cursor:pointer;font-family:'Space Grotesk',sans-serif}
 .brand-sub{font-size:10.5px;color:var(--muted);font-family:'IBM Plex Mono'}
 .top-nav-links{display:flex;align-items:center;gap:4px;overflow-x:auto;padding:2px;flex:1;justify-content:center}
 .top-nav-links::-webkit-scrollbar{display:none}
+.nav-panel{display:flex;align-items:center;gap:4px;flex:1;min-width:0}
+.nav-panel-actions{display:none;flex-direction:column;gap:6px;padding:6px 4px 4px;border-top:1px solid var(--border)}
+.nav-menu-btn{display:none;font-size:16px;line-height:1;padding:7px 11px}
+.nav-menu-btn.open{background:linear-gradient(135deg,var(--gold),var(--gold-h));color:#fff;border-color:transparent}
+.nav-menu-item{display:flex;align-items:center;gap:9px;width:100%;text-align:left;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;font-size:13px;font-weight:600;color:var(--text)}
+.nav-menu-item:hover{border-color:var(--gold);color:var(--gold)}
+.nav-menu-item.active{background:linear-gradient(135deg,var(--gold),var(--gold-h));color:#fff;border-color:transparent}
+.nav-menu-item.danger-icon{color:var(--coral);border-color:rgba(226,104,83,.35)}
+.nav-menu-item .switch{width:34px;height:19px;border-radius:99px;background:var(--border);position:relative;flex:0 0 auto;margin-left:auto;transition:background .2s}
+.nav-menu-item .switch::after{content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:#fff;transition:transform .2s}
+.nav-menu-item.on .switch{background:var(--teal)}
+.nav-menu-item.on .switch::after{transform:translateX(15px)}
+.nav-scrim{display:none}
 .nav-btn{display:inline-flex;align-items:center;gap:7px;background:transparent;border:1px solid transparent;color:var(--muted);padding:8px 13px;border-radius:10px;font-size:13px;font-weight:600;white-space:nowrap;transition:all .2s cubic-bezier(.16,1,.3,1)}
 .nav-btn:hover{background:var(--hover);color:var(--text);transform:translateY(-1px)}
 .nav-btn.active{background:linear-gradient(135deg,rgba(212,161,92,.18),rgba(47,168,164,.12));color:var(--gold);border-color:rgba(212,161,92,.35);box-shadow:0 3px 12px var(--gold-glow)}
@@ -163,6 +176,7 @@ button{cursor:pointer;font-family:'Space Grotesk',sans-serif}
 
 /* Grids & KPI Cards */
 .grid{display:grid;gap:14px}
+.g-1{grid-template-columns:1fr}
 .g-2{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
 .g-4{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}
 .kpi{padding:18px;position:relative;overflow:hidden}
@@ -286,6 +300,34 @@ tbody tr:hover td{background:var(--hover)}
 .radio-row{display:flex;flex-wrap:wrap;gap:12px;font-size:13px}
 .radio-row label{display:flex;align-items:center;gap:6px;text-transform:none;font-family:'Inter';font-size:13px;color:var(--text);margin:0;letter-spacing:0}
 .items-table td{padding:6px 8px}.items-table input,.items-table select{padding:6px 8px}
+/* Baris SKU/Qty yang belum lengkap pada tabel pertinjau */
+tr.row-incomplete{background:rgba(226,104,83,.09)}
+tr.row-incomplete td{border-bottom-color:rgba(226,104,83,.35)}
+tr.row-incomplete > td:first-child{box-shadow:inset 3px 0 0 var(--coral)}
+tr.row-incomplete select[data-k="sku_code"],tr.row-incomplete input[data-k="qty"]{border-color:rgba(226,104,83,.65);background:rgba(226,104,83,.05)}
+[data-theme="dark"] tr.row-incomplete{background:rgba(226,104,83,.13)}
+
+/* Tabel Pertinjau Batch Upload — beri lebar kolom yang cukup agar angka & rincian SKU jelas */
+#mpBatchOut > .table-wrap > table{min-width:1100px}
+#mpBatchOut > .table-wrap > table > thead > tr > th:nth-child(1){min-width:190px}
+#mpBatchOut > .table-wrap > table > thead > tr > th:nth-child(2){min-width:100px}
+#mpBatchOut > .table-wrap > table > thead > tr > th:nth-child(3){min-width:130px}
+#mpBatchOut > .table-wrap > table > thead > tr > th:nth-child(4),
+#mpBatchOut > .table-wrap > table > thead > tr > th:nth-child(5){min-width:130px;text-align:right}
+#mpBatchOut > .table-wrap > table > thead > tr > th:nth-child(6){min-width:470px}
+#mpBatchOut tbody[data-subbody] > tr > td:nth-child(1){min-width:230px}
+#mpBatchOut tbody[data-subbody] > tr > td:nth-child(2){width:72px}
+#mpBatchOut tbody[data-subbody] > tr > td:nth-child(3){width:124px}
+.mp-sku-table{min-width:340px}
+.mp-sku-table th:first-child{min-width:190px}
+
+/* Panel collapsible (Batch Upload) */
+.collapse-head{gap:10px;padding:2px 0;border-radius:8px;transition:color .2s ease}
+.collapse-head:hover{color:var(--gold)}
+.collapse-head:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+.collapse-chevron{font-size:13px;color:var(--muted);transition:transform .25s cubic-bezier(.16,1,.3,1)}
+.collapse-head.open .collapse-chevron{transform:rotate(180deg)}
+.collapse-body{animation:tabReveal .28s cubic-bezier(.16,1,.3,1) both}
 .calc-box{margin-top:14px;padding:14px;border-radius:12px;background:var(--teal-glow);border:1px solid rgba(47,168,164,.35);display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .calc-box div span{display:block;font-size:10.5px;color:var(--muted);text-transform:uppercase;font-family:'IBM Plex Mono'}
 .calc-box div b{font-family:'IBM Plex Mono';font-size:15px}
@@ -533,12 +575,20 @@ td.sheet-cell:hover .spend-prompt,td.sheet-cell:focus .spend-prompt{border-style
 }
 
 @media(max-width:768px){
-  .top-navbar-inner{padding:8px 12px;gap:8px}
+  .top-navbar-inner{padding:8px 12px;gap:8px;position:relative;flex-wrap:nowrap}
   .brand-sub,.user-chip{display:none}
-  .brand-title{font-size:14.5px}
-  .top-nav-links{order:3;width:100%;justify-content:flex-start;gap:6px;padding:8px 2px 4px;border-top:1px solid var(--border);scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch}
-  .top-nav-links .nav-btn{scroll-snap-align:start;padding:7px 12px;font-size:12px;background:var(--sub);border:1px solid var(--border);border-radius:99px}
+  .brand{min-width:0;flex:0 1 auto}
+  .brand-title{font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .top-nav-user{display:none}
+  .nav-menu-btn{display:inline-flex;align-items:center;justify-content:center;margin-left:auto;flex:0 0 auto}
+  .nav-panel{position:absolute;top:100%;left:8px;right:8px;display:none;flex-direction:column;align-items:stretch;gap:0;padding:10px;border:1px solid var(--border);border-radius:14px;background:var(--surface);box-shadow:var(--shadow-hover);max-height:76vh;overflow-y:auto;z-index:60}
+  .nav-panel.open{display:flex;animation:popIn .24s cubic-bezier(.16,1,.3,1) both}
+  .top-nav-links{flex-direction:column;align-items:stretch;gap:6px;padding:2px;overflow:visible;flex:0 0 auto;justify-content:flex-start;border-top:none}
+  .top-nav-links .nav-btn{justify-content:flex-start;width:100%;padding:10px 12px;font-size:13px;background:var(--sub);border:1px solid var(--border);border-radius:10px}
   .top-nav-links .nav-btn.active{background:linear-gradient(135deg,var(--gold),var(--gold-h));color:#fff;border-color:transparent}
+  .nav-panel-actions{display:flex}
+  .nav-scrim{display:none;position:fixed;inset:0;background:rgba(8,12,20,.45);z-index:54}
+  .nav-scrim.show{display:block}
   .subbar{margin-bottom:14px;padding-bottom:10px}
   .subbar-left h1{font-size:18px}
   .main-container{padding:12px 12px 32px}
@@ -568,6 +618,10 @@ td.sheet-cell:hover .spend-prompt,td.sheet-cell:focus .spend-prompt{border-style
   .table-wrap{max-width:100%;-webkit-overflow-scrolling:touch}
   .items-table th,.items-table td{padding:6px}
   .items-table select,.items-table input{min-width:0;font-size:12px}
+
+  /* --- Form Closing WA: sembunyikan kolom Tipe Item agar kolom Qty lega --- */
+  #formWaNew .items-table th:nth-child(3),#formWaNew .items-table td:nth-child(3){display:none}
+  #formWaNew .items-table td:nth-child(2) input{min-width:56px;text-align:center;padding:6px 4px}
 
   /* --- Filter bar: tumpuk rapi --- */
   .filter-row{align-items:stretch}

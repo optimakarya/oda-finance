@@ -697,26 +697,63 @@
   }
 
   // ---------- 3. PENJUALAN MARKETPLACE (BATCH EXCEL + QUICK PASTE + SKU MANUAL) ----------
+  // Komponen bersama: baris SKU builder yang dipakai ulang oleh form satuan & tabel pertinjau batch.
+  const BONUS_OPTS = [["REGULAR", "Reguler"], ["BONUS", "🎁 Bonus"], ["NG", "⚠️ NG"]];
+  const skuOptionsHtml = (skus, selected) =>
+    skus.map((s) => `<option value="${esc(s.sku_code)}" ${s.sku_code === selected ? "selected" : ""}>${esc(s.variant_name)} ${esc(s.pack_size)} (HPP ${rp(s.hpp_product)})</option>`).join("");
+  const skuRowHtml = (skus, it, flags) => {
+    const { name, idx, deletable = true } = flags;
+    const q = it.qty === "" || it.qty === null || it.qty === undefined ? "" : it.qty;
+    return `<tr data-skurow="${idx}" class="${!it.sku_code || !(Number(q) > 0) ? "row-incomplete" : ""}">
+      <td><select data-${name}="${idx}" data-k="sku_code"><option value="">— Pilih SKU —</option>${skuOptionsHtml(skus, it.sku_code)}</select>${it._hint ? `<div class="hint" style="margin-top:3px">${esc(it._hint)}</div>` : ""}</td>
+      <td><input type="number" min="1" value="${q}" data-${name}="${idx}" data-k="qty" /></td>
+      <td><select data-${name}="${idx}" data-k="bonus_type">${BONUS_OPTS.map(([v, l]) => `<option value="${v}" ${(it.bonus_type || "REGULAR") === v ? "selected" : ""}>${l}</option>`).join("")}</select></td>
+      <td>${deletable ? `<button type="button" class="icon-btn" data-${name}rm="${idx}" style="color:var(--coral)">✕</button>` : ""}</td>
+    </tr>`;
+  };
+  const readSkuRows = (root, name) =>
+    $$(`[data-${name}]`, root)
+      .filter((el) => el.dataset.k)
+      .reduce((acc, el) => {
+        const i = Number(el.dataset[name]);
+        acc[i] = acc[i] || {};
+        acc[i][el.dataset.k] = el.dataset.k === "qty" ? (el.value === "" ? "" : Math.max(1, Number(el.value || 1))) : el.value;
+        return acc;
+      }, [])
+      .map((it) => it || {});
+  const bindSkuRows = (root, name, onChange) => {
+    $$(`[data-${name}]`, root).forEach((el) => { el.onchange = onChange; el.oninput = onChange; });
+    $$(`[data-${name}rm]`, root).forEach((b) => (b.onclick = () => onChange(null, Number(b.dataset[`${name}rm`]))));
+  };
+
   function renderMpForm(body) {
     const skus = state.bootstrap.skus || [];
     const skuMap = Object.fromEntries(skus.map((s) => [s.sku_code, s]));
     const mpFees = state.bootstrap.settings?.marketplace_fees || {};
-    const basePack = Number(state.bootstrap.settings?.operational_costs?.base_packing_per_order || 1500);
+    // Pakai ?? (bukan ||) agar nilai 0 tetap 0 — sama dengan rumus server di profitService.
+    const basePack = Number(state.bootstrap.settings?.operational_costs?.base_packing_per_order ?? 0);
 
     body.innerHTML = `
-      <div class="grid g-2" style="align-items:start">
+      <div class="grid g-1" style="align-items:start">
         <div class="card panel">
-          <div class="section-title" style="margin-top:0">📂 Batch Upload Excel / CSV Seller Center</div>
-          <p class="hint">Upload file export pesanan (.xlsx / .csv) dari Shopee atau TikTok Shop. Sistem otomatis mendeteksi duplikasi ID Pesanan, kemasan (100g / 250g / 500g), dan menghitung HPP.</p>
+          <div class="section-title collapse-head" id="mpBatchHead" role="button" tabindex="0" aria-expanded="false" aria-controls="mpBatchBody" style="margin-top:0;cursor:pointer;user-select:none">
+            <span>📂 Batch Upload Excel / CSV Seller Center</span>
+            <span class="collapse-chevron" aria-hidden="true">▾</span>
+          </div>
+          <div id="mpBatchBody" class="collapse-body hidden">
+          <p class="hint">Upload file export pesanan (.xlsx / .csv) dari Shopee atau TikTok Shop. Sistem otomatis mendeteksi duplikasi ID Pesanan, kemasan (100g / 250g / 500g), dan menghitung HPP. Pesanan yang diupload dihitung masuk <b>hari ini</b> untuk tampilan Live &amp; Rekap Produksi (tanggal asli file tetap disimpan).</p>
           <div class="form-grid" style="margin:12px 0">
-            <div><label>Marketplace</label><select id="mpBatchPlat"><option value="auto">Deteksi Otomatis</option><option value="Shopee">Shopee</option><option value="Tiktok Shop">TikTok Shop</option><option value="Marketplace Lainnya">Lainnya</option></select></div>
+            <div><label>Marketplace <span class="hint">(wajib dipilih)</span></label><select id="mpBatchPlat" required><option value="">— Pilih Marketplace —</option><option value="Shopee">Shopee</option><option value="Tiktok Shop">TikTok Shop</option><option value="Marketplace Lainnya">Lainnya</option></select></div>
             <div><label>File Excel / CSV</label><input type="file" id="mpBatchFile" accept=".xlsx,.xls,.csv" /></div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn btn-secondary" id="btnMpPreview">👁️ Preview</button>
-            <button class="btn btn-primary" id="btnMpImport">⬆️ Import ke PostgreSQL</button>
+            <button class="btn btn-secondary" id="btnMpPreview">👁️ Preview &amp; Tinjau</button>
+            <button class="btn btn-primary hidden" id="btnMpConfirm">⬆️ Import ke PostgreSQL</button>
+            <button class="btn btn-secondary hidden" id="btnMpCancel" style="color:var(--coral)">✕ Batal</button>
           </div>
+          <div id="mpBatchSummary" style="margin-top:12px"></div>
           <div id="mpBatchOut" style="margin-top:12px"></div>
+          </div>
         </div>
 
         <form id="formMpSingle" class="card panel">
@@ -730,13 +767,13 @@
             <div><label>Pemasukan Kotor (Rp)</label><input type="number" name="gross_amount" required /></div>
             <div><label>Estimasi Dana Cair (Rp)</label><input type="number" name="estimated_net_payout" placeholder="Kosongkan = auto rumus" /></div>
             <div class="full">
-              <label>Mode HPP &amp; Varian Kemasan</label>
+              <label>SKU / Varian &amp; Kemasan <span id="mpVarianHint" class="hint" style="margin-left:6px;font-family:'IBM Plex Mono'"></span></label>
               <select name="kemasan_varian" id="mpVarianSel">
+                <option value="auto" selected>🪄 Otomatis (Deteksi Sesuai Nominal)</option>
+                <option value="250g">📦 Kemasan 250g (0.25 Kg/pack)</option>
+                <option value="100g">📦 Kemasan 100g (0.1 Kg/pack)</option>
+                <option value="500g">📦 Kemasan 500g (0.5 Kg/pack)</option>
                 <option value="manual">🎯 Pilih SKU &amp; Qty Manual (HPP 100% Presisi)</option>
-                <option value="500g">Kemasan 500g (Auto Qty dari Nominal)</option>
-                <option value="250g">Kemasan 250g (Auto Qty dari Nominal)</option>
-                <option value="100g">Kemasan 100g (Auto Qty dari Nominal)</option>
-                <option value="auto">Otomatis dari Nominal</option>
               </select>
             </div>
           </div>
@@ -746,7 +783,7 @@
               <span class="step-title">📦 Rincian SKU / Kemasan &amp; Qty</span>
               <button type="button" class="btn btn-secondary" id="btnAddMpSku" style="padding:4px 10px;font-size:12px">+ Tambah SKU</button>
             </div>
-            <div class="table-wrap"><table class="items-table">
+            <div class="table-wrap"><table class="items-table mp-sku-table">
               <thead><tr><th>SKU / Varian &amp; Kemasan</th><th style="width:76px">Qty</th><th style="width:125px">Tipe</th><th style="width:40px"></th></tr></thead>
               <tbody id="mpItemsBody"></tbody>
             </table></div>
@@ -765,60 +802,208 @@
         </form>
       </div>`;
 
-    const runBatch = (dryRun, btn) => withBtn(btn, async () => {
+    // ---- Batch Upload: minimize/expand panel (default: tertutup) ----
+    const batchHead = $("#mpBatchHead", body);
+    const batchBodyEl = $("#mpBatchBody", body);
+    const setBatchOpen = (open) => {
+      batchBodyEl.classList.toggle("hidden", !open);
+      batchHead.setAttribute("aria-expanded", String(open));
+      batchHead.classList.toggle("open", open);
+    };
+    batchHead.onclick = () => setBatchOpen(batchBodyEl.classList.contains("hidden"));
+    batchHead.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); batchHead.click(); } };
+    setBatchOpen(false);
+
+    // ---- Batch Upload: Preview -> Tabel Pertinjau (pilih SKU/Qty) -> Konfirmasi Import ----
+    let batchRows = null; // null = belum ada pertinjau; array = baris hasil parse yang menunggu konfirmasi
+
+    function updateBatchSummary() {
+      const el = $("#mpBatchSummary", body);
+      if (!el) return;
+      if (!batchRows) { el.innerHTML = ""; return; }
+      const total = batchRows.length;
+      const filled = batchRows.filter((r) => (r.items || []).some((i) => i.sku_code && Number(i.qty) > 0)).length;
+      const missing = total - filled;
+      el.innerHTML = `<div class="${missing ? "error-box" : "success-box"}" style="${missing ? "" : "border-color:rgba(47,168,164,.4)"}">
+        📊 Ringkasan: <b>${total}</b> baris total · <b class="${filled ? "pos" : ""}">${filled}</b> sudah diisi · <b class="${missing ? "neg" : ""}">${missing}</b> belum diisi.
+        ${missing ? " Lengkapi SKU &amp; Qty pada baris yang ditandai merah sebelum import." : " Semua baris siap diimport."}
+      </div>`;
+    }
+
+    function renderBatchReview() {
+      const out = $("#mpBatchOut", body);
+      if (!batchRows) { out.innerHTML = ""; return; }
+      out.innerHTML = `
+        <div class="section-title" style="margin:14px 0 8px"><span>📋 Tabel Pertinjau — ${batchRows.length} baris</span></div>
+        <div class="table-wrap"><table class="items-table">
+          <thead><tr>
+            <th>ID Pemesanan</th><th>Tgl Asli</th><th>Metode</th>
+            <th class="r">Total</th><th class="r">Dana Cair</th>
+            <th style="min-width:230px">📦 Rincian SKU / Kemasan &amp; Qty</th>
+          </tr></thead>
+          <tbody>${batchRows.map((r, ri) => `
+                <tr data-row="${ri}">
+              <td><b>${esc(r.external_order_id)}</b></td>
+              <td>${esc(r.source_order_date || "—")}</td>
+              <td><span class="badge ${r.payment_method === "COD" ? "b-rts" : "b-unv"}">${esc(r.payment_method)}</span></td>
+              <td class="r">${rp(r.gross_amount)}</td>
+              <td class="r">${r.estimated_net_payout !== null && r.estimated_net_payout !== undefined ? rp(r.estimated_net_payout) : "—"}</td>
+              <td>
+                <table class="items-table" style="border:0"><tbody data-subbody="${ri}">
+                  ${(r.items && r.items.length ? r.items : [{ sku_code: "", qty: "", bonus_type: "REGULAR" }]).map((it, ii) => skuRowHtml(skus, it, { name: "bri", idx: ii, deletable: true })).join("")}
+                </tbody></table>
+                <button type="button" class="btn btn-secondary" data-badd="${ri}" style="padding:3px 9px;font-size:11px;margin-top:4px">+ SKU</button>
+              </td>
+            </tr>`).join("")}</tbody>
+        </table></div>`;
+
+      // Sinkronkan baris SKU tiap order dari DOM ke state batchRows
+      const applyRowClasses = (ri) => {
+        const ok = (batchRows[ri]?.items || []).some((i) => i.sku_code && Number(i.qty) > 0);
+        const sub = out.querySelector(`[data-subbody="${ri}"]`);
+        if (sub) Array.from(sub.querySelectorAll("tr")).forEach((tr) => tr.classList.toggle("row-incomplete", !ok));
+      };
+      const syncRow = (ri) => {
+        const sub = out.querySelector(`[data-subbody="${ri}"]`);
+        if (!sub) return;
+        batchRows[ri].items = readSkuRows(sub, "bri").filter((i) => i.sku_code);
+        applyRowClasses(ri);
+        updateBatchSummary();
+      };
+      const rebind = (ri) => {
+        const sub = out.querySelector(`[data-subbody="${ri}"]`);
+        bindSkuRows(sub, "bri", (el, rmIdx) => {
+          if (rmIdx !== undefined) {
+            const cur = readSkuRows(sub, "bri").filter((i) => i.sku_code || i.qty !== "");
+            cur.splice(rmIdx, 1);
+            batchRows[ri].items = cur.length ? cur : [{ sku_code: "", qty: "", bonus_type: "REGULAR" }];
+            renderBatchReview();
+            return;
+          }
+          syncRow(ri);
+        });
+      };
+      batchRows.forEach((_, ri) => {
+        rebind(ri);
+        out.querySelector(`[data-badd="${ri}"]`).onclick = () => {
+          syncRow(ri);
+          batchRows[ri].items = [...(batchRows[ri].items || []), { sku_code: "", qty: "", bonus_type: "REGULAR" }];
+          renderBatchReview();
+        };
+      });
+      // Tandai baris yang belum lengkap dengan warna merah.
+      batchRows.forEach((_, ri) => applyRowClasses(ri));
+    }
+
+    const resetBatch = () => {
+      batchRows = null;
+      $("#mpBatchOut", body).innerHTML = "";
+      $("#mpBatchSummary", body).innerHTML = "";
+      $("#btnMpConfirm", body).classList.add("hidden");
+      $("#btnMpCancel", body).classList.add("hidden");
+      $("#btnMpPreview", body).classList.remove("hidden");
+    };
+
+    $("#btnMpPreview", body).onclick = (e) => withBtn(e.currentTarget, async () => {
       const f = $("#mpBatchFile", body).files[0];
       if (!f) throw new Error("Pilih file .xlsx atau .csv terlebih dahulu.");
+      const mp = $("#mpBatchPlat", body).value;
+      if (!mp) throw new Error("Pilih Marketplace terlebih dahulu sebelum preview.");
       const fd = new FormData();
       fd.append("file", f);
-      fd.append("marketplace", $("#mpBatchPlat", body).value);
-      fd.append("dryRun", String(dryRun));
+      fd.append("marketplace", mp);
+      fd.append("dryRun", "true");
       const r = await api("/orders/import-marketplace", { method: "POST", form: fd });
-      $("#mpBatchOut", body).innerHTML = `<div class="success-box">${dryRun ? `Preview: <b>${r.preview.length}</b> baris terbaca.` : `Selesai: <b>${r.created}</b> masuk, ${r.skipped} dilewati (duplikat/kosong).`}</div>` +
-        (r.errors.length ? `<div class="error-box">${esc(r.errors.slice(0, 5).join("; "))}</div>` : "");
-      if (!dryRun) { toast(`${r.created} pesanan marketplace tersimpan.`); if (reloadContextListFn) await reloadContextListFn(); }
+      if (!r.preview || r.preview.length === 0) throw new Error("Tidak ada baris terbaca dari file. Periksa format kolomnya.");
+      batchRows = r.preview.map((p) => ({ ...p, items: (p.items && p.items.length ? p.items : [{ sku_code: "", qty: "", bonus_type: "REGULAR" }]) }));
+      renderBatchReview();
+      updateBatchSummary();
+      $("#btnMpPreview", body).classList.add("hidden");
+      $("#btnMpConfirm", body).classList.remove("hidden");
+      $("#btnMpCancel", body).classList.remove("hidden");
+      if (r.errors && r.errors.length) $("#mpBatchSummary", body).innerHTML += `<div class="error-box">${esc(r.errors.slice(0, 5).join("; "))}</div>`;
+      toast(`${r.preview.length} baris siap ditinjau.`);
     }).catch(() => {});
-    $("#btnMpPreview", body).onclick = (e) => runBatch(true, e.currentTarget);
-    $("#btnMpImport", body).onclick = (e) => runBatch(false, e.currentTarget);
+
+    $("#btnMpCancel", body).onclick = () => { resetBatch(); toast("Batch dibatalkan, tidak ada yang disimpan.", "info"); };
+
+    $("#btnMpConfirm", body).onclick = (e) => withBtn(e.currentTarget, async () => {
+      if (!batchRows) return;
+      const missing = batchRows.filter((r) => !(r.items || []).some((i) => i.sku_code && Number(i.qty) > 0));
+      if (missing.length > 0) {
+        toast(`${missing.length} baris belum diisi SKU/Qty. Lengkapi dulu (ditandai merah).`, "err");
+        throw new Error(`Import dibatalkan: ${missing.length} baris belum diisi Rincian SKU / Kemasan & Qty.`);
+      }
+      const mp = $("#mpBatchPlat", body).value;
+      const r = await api("/orders/import-marketplace", { method: "POST", body: { marketplace: mp, rows: batchRows } });
+      $("#mpBatchOut", body).innerHTML = `<div class="success-box">Selesai: <b>${r.created}</b> masuk, ${r.skipped} dilewati (duplikat/kosong).</div>` +
+        (r.errors.length ? `<div class="error-box">${esc(r.errors.slice(0, 5).join("; "))}</div>` : "");
+      $("#mpBatchSummary", body).innerHTML = "";
+      $("#btnMpConfirm", body).classList.add("hidden");
+      $("#btnMpCancel", body).classList.add("hidden");
+      $("#btnMpPreview", body).classList.remove("hidden");
+      batchRows = null;
+      toast(`${r.created} pesanan marketplace tersimpan.`);
+      if (reloadContextListFn) await reloadContextListFn();
+    }).catch(() => {});
 
     // Quick copy-paste + Manual SKU Picker + Live HPP Preview
     const form = $("#formMpSingle", body);
     const varSel = $("#mpVarianSel", body);
     const manualBox = $("#mpManualSkuBox", body);
     let mpItems = [{ sku_code: skuMap.PEDAS_500G ? "PEDAS_500G" : (skus[0]?.sku_code || "PEDAS_250G"), qty: 1, bonus_type: "REGULAR" }];
+    let mpItemsDirty = false; // true setelah user mengedit tabel manual -> tidak ditimpa auto-deteksi
 
-    function inferPreviewItems(gross, mode) {
-      if (mode === "manual") return mpItems.filter((it) => Number(it.qty) > 0);
-      if (gross <= 0 || skus.length === 0) return [];
-      const findSku = (code, sz) => skuMap[code] || skus.find((s) => s.pack_size === sz) || skus[0];
-      if (mode === "100g") {
-        const s = findSku("PEDAS_100G", "100g");
-        return [{ sku_code: s.sku_code, qty: Math.max(1, Math.round(gross / (Number(s.default_price) || 16000))), bonus_type: "REGULAR" }];
+    // Harga efektif per pack (mengikuti Meta Dashboard.html: harga diskon marketplace)
+    const EFFECTIVE_PRICE = { "100g": 16000, "250g": 25000, "500g": 50000 };
+    const PACK_KG = { "100g": 0.1, "250g": 0.25, "500g": 0.5 };
+    const pickSku = (flavor, size) => skuMap[`${flavor}_${size}`] || skus.find((s) => s.pack_size === size) || skus[0];
+
+    /** Meniru getKgCalculation() Meta Dashboard.html: kembalikan SKU, qty, berat & label hint. */
+    function detectByAmount(gross, mode) {
+      if (gross <= 0) return null;
+      if (mode === "100g" || mode === "250g" || mode === "500g") {
+        const s = pickSku("PEDAS", mode);
+        const qty = Math.max(1, Math.round(gross / EFFECTIVE_PRICE[mode]));
+        return { sku_code: s?.sku_code, qty, kg: Number((qty * PACK_KG[mode]).toFixed(2)), hint: `(${mode} · ${qty} pack)` };
       }
-      if (mode === "250g") {
-        const s = findSku("PEDAS_250G", "250g");
-        return [{ sku_code: s.sku_code, qty: Math.max(1, Math.round(gross / (Number(s.default_price) || 25000))), bonus_type: "REGULAR" }];
-      }
-      if (mode === "500g") {
-        const s = findSku("PEDAS_500G", "500g");
-        return [{ sku_code: s.sku_code, qty: Math.max(1, Math.round(gross / (Number(s.default_price) || 65000))), bonus_type: "REGULAR" }];
-      }
-      if (gross < 21000) return [{ sku_code: findSku("PEDAS_100G", "100g").sku_code, qty: 1, bonus_type: "REGULAR" }];
-      if (gross < 29500) return [{ sku_code: findSku("PEDAS_250G", "250g").sku_code, qty: 1, bonus_type: "REGULAR" }];
-      if (gross < 41000) return [{ sku_code: findSku("PEDAS_100G", "100g").sku_code, qty: 2, bonus_type: "REGULAR" }];
-      const s = findSku("PEDAS_250G", "250g");
-      return [{ sku_code: s.sku_code, qty: Math.max(1, Math.round(gross / 25000)), bonus_type: "REGULAR" }];
+      // Auto — rentang harga mengikuti referensi
+      if (gross < 21000) return { sku_code: pickSku("PEDAS", "100g")?.sku_code, qty: 1, kg: 0.1, hint: "(Deteksi: 100g · 1 pack)" };
+      if (gross < 29500) return { sku_code: pickSku("PEDAS", "250g")?.sku_code, qty: 1, kg: 0.25, hint: "(Deteksi: 250g · 1 pack)" };
+      if (gross < 41000) return { sku_code: pickSku("PEDAS", "100g")?.sku_code, qty: 2, kg: 0.2, hint: "(Deteksi: 100g · 2 pack)" };
+      const s = pickSku("PEDAS", "250g");
+      const qty = Math.max(1, Math.round(gross / EFFECTIVE_PRICE["250g"]));
+      return { sku_code: s?.sku_code, qty, kg: Number((qty * PACK_KG["250g"]).toFixed(2)), hint: `(Deteksi: 250g · ${qty} pack)` };
     }
 
     function updateMpPreview() {
       const mode = varSel.value;
-      manualBox.classList.toggle("hidden", mode !== "manual");
+      // Tabel SKU selalu tampil agar bisa dipilih manual kapan saja (auto hanya mengisinya otomatis).
+      manualBox.classList.remove("hidden");
       const gross = Math.max(0, Number(form.querySelector("[name=gross_amount]").value || 0));
       const estInp = form.querySelector("[name=estimated_net_payout]").value;
       const mp = form.querySelector("[name=marketplace]").value;
       const rule = mpFees[mp] || { fee_pct: 12, flat_fee: 1250 };
       const net = estInp !== "" ? Math.max(0, Number(estInp)) : Math.max(0, Math.round(gross - (gross * (rule.fee_pct || 0) / 100 + (rule.flat_fee || 0))));
 
-      const used = inferPreviewItems(gross, mode);
+      const hintEl = $("#mpVarianHint", body);
+      // Auto-deteksi: tulis ulang tabel Rincian SKU dari nominal (kecuali user sudah mengedit manual)
+      if (mode !== "manual" && !mpItemsDirty) {
+        const det = detectByAmount(gross, mode);
+        if (det && det.sku_code) {
+          const next = [{ sku_code: det.sku_code, qty: det.qty, bonus_type: "REGULAR" }];
+          if (JSON.stringify(next) !== JSON.stringify(mpItems.filter((it) => it.bonus_type === "REGULAR").map((it) => ({ sku_code: it.sku_code, qty: it.qty, bonus_type: "REGULAR" }))) || mpItems.length !== 1) {
+            mpItems = next;
+            renderMpItems();
+          }
+        }
+        if (hintEl) hintEl.textContent = det ? det.hint + ` · ${det.kg} Kg` : "";
+      } else if (hintEl) {
+        hintEl.textContent = mode === "manual" ? "(Qty manual dari tabel di bawah)" : "";
+      }
+
+      // Perhitungan preview harus mengikuti tabel bila user memilih/mengedit SKU secara manual.
+      const used = (mpItemsDirty || mode === "manual") ? mpItems.filter((it) => it.sku_code && Number(it.qty) > 0) : inferPreviewItems(gross, mode);
       let hpp = 0, pack = used.length > 0 || gross > 0 ? basePack : 0;
       used.forEach((it) => {
         const s = skuMap[it.sku_code];
@@ -837,30 +1022,30 @@
       gpEl.className = gp >= 0 ? "pos" : "neg";
     }
 
+    function inferPreviewItems(gross, mode) {
+      if (gross <= 0) return [];
+      const det = detectByAmount(gross, mode);
+      return det && det.sku_code ? [{ sku_code: det.sku_code, qty: det.qty, bonus_type: "REGULAR" }] : [];
+    }
+
     function renderMpItems() {
-      $("#mpItemsBody", body).innerHTML = mpItems.map((it, idx) => `<tr>
-        <td><select data-mi="${idx}" data-k="sku_code">${skus.map((s) => `<option value="${s.sku_code}" ${s.sku_code === it.sku_code ? "selected" : ""}>${esc(s.variant_name)} ${esc(s.pack_size)} (HPP ${rp(s.hpp_product)})</option>`).join("")}</select></td>
-        <td><input type="number" min="1" value="${it.qty}" data-mi="${idx}" data-k="qty" /></td>
-        <td><select data-mi="${idx}" data-k="bonus_type"><option value="REGULAR" ${it.bonus_type === "REGULAR" ? "selected" : ""}>Reguler</option><option value="BONUS" ${it.bonus_type === "BONUS" ? "selected" : ""}>🎁 Bonus</option><option value="NG" ${it.bonus_type === "NG" ? "selected" : ""}>⚠️ NG</option></select></td>
-        <td>${mpItems.length > 1 ? `<button type="button" class="icon-btn" data-mrm="${idx}" style="color:var(--coral)">✕</button>` : ""}</td>
-      </tr>`).join("");
-      $$("[data-mi]", body).forEach((el) => el.onchange = () => {
-        mpItems[el.dataset.mi][el.dataset.k] = el.dataset.k === "qty" ? Math.max(1, Number(el.value || 1)) : el.value;
-        updateMpPreview();
-      });
-      $$("[data-mrm]", body).forEach((b) => b.onclick = () => {
-        mpItems.splice(Number(b.dataset.mrm), 1);
-        renderMpItems();
+      $("#mpItemsBody", body).innerHTML = mpItems.map((it, idx) => skuRowHtml(skus, it, { name: "mi", idx, deletable: mpItems.length > 1 })).join("");
+      bindSkuRows($("#mpItemsBody", body), "mi", (el, rmIdx) => {
+        if (rmIdx !== undefined) { mpItems.splice(rmIdx, 1); mpItemsDirty = true; renderMpItems(); updateMpPreview(); return; }
+        const next = readSkuRows($("#mpItemsBody", body), "mi");
+        mpItems = next;
+        mpItemsDirty = true;
         updateMpPreview();
       });
     }
 
     $("#btnAddMpSku", body).onclick = () => {
       mpItems.push({ sku_code: skuMap.PEDAS_500G ? "PEDAS_500G" : (skus[0]?.sku_code || "PEDAS_250G"), qty: 1, bonus_type: "REGULAR" });
+      mpItemsDirty = true;
       renderMpItems();
       updateMpPreview();
     };
-    varSel.onchange = updateMpPreview;
+    varSel.onchange = () => { if (varSel.value === "manual") mpItemsDirty = true; else mpItemsDirty = false; updateMpPreview(); };
     form.addEventListener("input", updateMpPreview);
     renderMpItems();
     updateMpPreview();
@@ -880,10 +1065,14 @@
       e.preventDefault();
       withBtn($("#btnSaveMp", body), async () => {
         const d = readForm(form);
+        // Kirim SKU hasil deteksi (auto) atau tabel manual -> HPP presisi, bukan tebakan server
+        const detected = (mpItemsDirty || d.kemasan_varian === "manual")
+          ? mpItems.filter((it) => it.sku_code && Number(it.qty) > 0)
+          : inferPreviewItems(Number(d.gross_amount || 0), d.kemasan_varian);
         const payload = {
           ...d,
           customer_name: `Pembeli ${d.marketplace} #${String(d.external_order_id).slice(-6)}`,
-          ...(d.kemasan_varian === "manual" ? { items: mpItems } : {})
+          ...(detected && detected.length > 0 ? { items: detected } : {})
         };
         await api("/orders", { method: "POST", body: payload });
         toast("Pesanan marketplace tersimpan (HPP presisi terhitung).");
@@ -893,6 +1082,7 @@
         varSel.value = keepMode;
         $("#mpPaste", body).value = "";
         mpItems = [{ sku_code: skuMap.PEDAS_500G ? "PEDAS_500G" : (skus[0]?.sku_code || "PEDAS_250G"), qty: 1, bonus_type: "REGULAR" }];
+        mpItemsDirty = false;
         renderMpItems();
         updateMpPreview();
         if (reloadContextListFn) await reloadContextListFn();

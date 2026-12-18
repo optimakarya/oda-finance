@@ -52,6 +52,7 @@ CREATE TABLE IF NOT EXISTS orders (
     channel_code VARCHAR(30) NOT NULL,
     parent_channel VARCHAR(30) NOT NULL,
     order_date DATE NOT NULL,
+    source_order_date DATE, -- tanggal asli dari file batch upload (tidak ditampilkan di live/rekap)
     customer_name VARCHAR(150) NOT NULL,
     customer_wa VARCHAR(40),
     customer_address TEXT,
