@@ -267,7 +267,7 @@ async function seedPreviewSampleData() {
       parent: "WHATSAPP",
       dt: today,
       name: "Suhartanto",
-      wa: "081337461756",
+      wa: "6281337461756",
       addr: "Jl. Soekarno Hatta, Sukodono, Lumajang",
       pay: "COD",
       agg: "KiriminAja",
@@ -298,7 +298,7 @@ async function seedPreviewSampleData() {
       parent: "WHATSAPP",
       dt: today,
       name: "Budi Santoso",
-      wa: "081298765432",
+      wa: "6281298765432",
       addr: "Jl. Ahmad Yani No. 18, Sidoarjo",
       pay: "COD",
       agg: "KomShip",
@@ -326,7 +326,7 @@ async function seedPreviewSampleData() {
       parent: "WHATSAPP",
       dt: yesterday,
       name: "Rina Wulandari",
-      wa: "085711223344",
+      wa: "6285711223344",
       addr: "Perum Griya Asri Blok C4, Malang",
       pay: "BANK_TRANSFER",
       agg: "Direct",
@@ -455,7 +455,7 @@ async function seedPreviewSampleData() {
       aggregator, courier, customer_name, customer_wa, weight_kg,
       lost_gross_omzet, outbound_shipping_loss, return_shipping_loss,
       damaged_packing_loss, damaged_product_hpp_loss, is_restocked, total_real_loss, notes, admin_code
-    ) VALUES ($1,'WA-261210-099',$2,'WA_COD','WHATSAPP','KiriminAja','IDEXPRESS','Doni Pratama','081900112233',0.5,79000,14000,7000,1500,0,TRUE,22500,'Pembeli tidak di rumah saat kurir datang, produk masih bagus masuk stok ulang','ndy')`,
+    ) VALUES ($1,'WA-261210-099',$2,'WA_COD','WHATSAPP','KiriminAja','IDEXPRESS','Doni Pratama','6281900112233',0.5,79000,14000,7000,1500,0,TRUE,22500,'Pembeli tidak di rumah saat kurir datang, produk masih bagus masuk stok ulang','ndy')`,
     [crypto.randomUUID(), today]
   );
 

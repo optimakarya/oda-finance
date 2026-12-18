@@ -62,9 +62,11 @@ function dateRange(req) {
 // Hide financial-sensitive fields from CS role
 const SENSITIVE_ORDER_FIELDS = ["total_hpp_product", "total_hpp_bonus", "total_packing_cost", "cs_commission", "items_json"];
 function sanitizeOrder(order, user) {
-  if (hasPermission(user, "orders_financial")) return order;
   const o = { ...order };
-  SENSITIVE_ORDER_FIELDS.forEach((f) => delete o[f]);
+  if (!hasPermission(user, "orders_financial")) SENSITIVE_ORDER_FIELDS.forEach((f) => delete o[f]);
+  // Selalu tampilkan nomor WA dalam format normal (62…) — termasuk baris lama yang belum ternormalisasi.
+  const nwa = orderSvc.normalizeWa(o.customer_wa);
+  if (nwa) o.customer_wa = nwa;
   return o;
 }
 
