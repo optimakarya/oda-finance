@@ -248,6 +248,23 @@ button{cursor:pointer;font-family:'Space Grotesk',sans-serif}
 .ch-comp-legend i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:3px}
 .ch-stats{display:grid;grid-template-columns:1fr 1fr;gap:7px 12px;margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);font-size:12px;position:relative;z-index:1}
 .ch-stats div span{display:block;font-size:10px;color:var(--muted);text-transform:uppercase;font-family:'IBM Plex Mono'}
+/* Pembanding COD vs Transfer di kartu WhatsApp */
+.ch-split{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.ch-split-i{display:inline-flex;align-items:center;gap:5px}
+.ch-split-i b{font-family:'IBM Plex Mono';font-size:12px}
+.ch-split-row{display:flex;align-items:center;gap:6px;margin-top:9px;position:relative;z-index:1;flex-wrap:wrap}
+.ch-split-bar{height:6px;border-radius:99px;min-width:14px;transform-origin:left;animation:barGrow 1.1s cubic-bezier(.16,1,.3,1) .3s both}
+.ch-split-bar.cod{background:linear-gradient(90deg,#1FA65A,#25D366)}
+.ch-split-bar.tf{background:linear-gradient(90deg,#2C5F7F,#5CA3C7)}
+/* Kolom WA COD / WA Transfer pada tabel & header P&L */
+.pnl-table th.col-cod,.pnl-table td.col-cod{background:rgba(37,211,102,.055)}
+.pnl-table th.col-tf,.pnl-table td.col-tf{background:rgba(59,126,161,.055)}
+.pnl-table th.col-cod{color:#1a8c48;border-top:3px solid #25D366}
+.pnl-table th.col-tf{color:#2c5f7f;border-top:3px solid #3B7EA1}
+[data-theme="dark"] .pnl-table th.col-cod,.pnl-table td.col-cod{background:rgba(37,211,102,.09)}
+[data-theme="dark"] .pnl-table th.col-tf,.pnl-table td.col-tf{background:rgba(59,126,161,.1)}
+[data-theme="dark"] .pnl-table th.col-cod{color:#6BE39A}
+[data-theme="dark"] .pnl-table th.col-tf{color:#8CC6E2}
 .ch-stats div b{font-family:'IBM Plex Mono';font-size:12.5px}
 .ch-foot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--border);position:relative;z-index:1}
 .link-chip{background:var(--sub);border:1px solid var(--border);color:var(--text);padding:5px 10px;border-radius:8px;font-size:11.5px;font-weight:600;display:inline-flex;align-items:center;gap:5px;transition:all .2s cubic-bezier(.16,1,.3,1)}
@@ -287,6 +304,11 @@ tbody tr:hover td{background:var(--hover)}
 .pnl-table td.indent{padding-left:26px;color:var(--muted)}
 .pnl-table th.total-col,.pnl-table td.total-col{border-left:2px solid var(--gold)}
 .badge{display:inline-block;padding:3px 9px;border-radius:99px;font-size:10.5px;font-weight:600;font-family:'IBM Plex Mono';letter-spacing:.03em}
+/* Badge channel dengan ikon: membedakan COD vs Transfer secara instan */
+.badge.cb{display:inline-flex;align-items:center;gap:5px;padding:3px 9px 3px 7px;position:relative;overflow:hidden}
+.badge.cb .cb-ico{font-size:10.5px;line-height:1}
+.field-badge{margin-top:6px}
+.field-badge .badge{font-size:11px}
 .b-settled{background:var(--teal-glow);color:var(--teal)}
 .b-est{background:var(--gold-glow);color:var(--gold)}
 .b-unv{background:rgba(59,126,161,.16);color:var(--blue)}
@@ -413,6 +435,7 @@ td.sheet-cell.saved{animation:cellSaved .85s ease}
 .pay-pill[data-paymode="cod"]:has(input:checked){border-color:var(--coral);background:rgba(226,104,83,.12);color:var(--coral);box-shadow:0 3px 10px rgba(226,104,83,.2)}
 .pay-pill[data-paymode="transfer"]:has(input:checked){border-color:var(--blue);background:rgba(59,126,161,.12);color:var(--blue);box-shadow:0 3px 10px rgba(59,126,161,.2)}
 @media(prefers-reduced-motion:reduce){.num-flash,.pay-mode-badge.cod,.pay-mode-badge.transfer{animation:none!important}}
+@media(prefers-reduced-motion:reduce){.b-ch.cb.ch-wa_cod::after,.b-ch.cb.ch-wa_tf::after,.b-ch.cb,.ch-split-bar{animation:none!important}}
 
 /* WA Manual Image Gallery & Template Chips */
 .tpl-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
@@ -450,6 +473,25 @@ td.sheet-cell.saved{animation:cellSaved .85s ease}
 .filter-chip{padding:6px 14px;border-radius:99px;border:1px solid var(--border);background:var(--surface);font-size:12px;color:var(--muted);font-family:'IBM Plex Mono';font-weight:500;transition:all .2s}
 .filter-chip.active{background:linear-gradient(135deg,var(--gold),var(--gold-h));color:#fff;border-color:transparent;box-shadow:0 3px 10px var(--gold-glow)}
 .filter-chip:hover:not(.active){border-color:var(--gold);color:var(--text)}
+.b-ch.ch-shoppe,.b-ch.ch-shopee{background:rgba(238,77,45,.16);color:#b33012;border-color:rgba(238,77,45,.45);animation:chMpPulse 2.6s ease-in-out infinite}
+.b-ch.ch-tiktok{background:rgba(47,168,164,.16);color:#1d7a76;border-color:rgba(47,168,164,.45);animation:chMpPulse 2.6s ease-in-out infinite}
+@keyframes chMpPulse{0%,100%{box-shadow:0 0 0 0 rgba(238,77,45,.45)}50%{box-shadow:0 0 0 6px rgba(238,77,45,0)}}
+
+/* ---- Pembeda utama Channel: COD (uang lewat kurir) vs Transfer (uang masuk bank) ---- */
+/* COD = badge terisi hijau + sapuan kilau bergerak (arus kas masuk dari kurir) */
+.b-ch.cb.ch-wa_cod{background:linear-gradient(135deg,#1FA65A,#25D366);color:#fff;border-color:rgba(20,120,66,.45);text-shadow:0 1px 1px rgba(0,0,0,.16);animation:chCodPulse 2s ease-in-out infinite}
+.b-ch.cb.ch-wa_cod::after{content:"";position:absolute;top:0;bottom:0;width:38%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.6),transparent);animation:shimmerSlide 2.4s ease-in-out infinite}
+@keyframes chCodPulse{0%,100%{box-shadow:0 0 0 0 rgba(37,211,102,.55)}50%{box-shadow:0 0 0 7px rgba(37,211,102,0)}}
+/* Transfer = badge terisi biru + denyut "uang masuk rekening" agar sama menonjol dengan COD */
+.b-ch.cb.ch-wa_tf{background:linear-gradient(135deg,#2E6690,#3B7EA1);color:#fff;border-color:rgba(30,90,128,.5);text-shadow:0 1px 1px rgba(0,0,0,.18);padding-right:18px;animation:chTfPulse 2s ease-in-out infinite}
+.b-ch.cb.ch-wa_tf .cb-ico{filter:drop-shadow(0 0 3px rgba(255,255,255,.6))}
+.b-ch.cb.ch-wa_tf::after{content:"";position:absolute;right:5px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:#EAF4FB;box-shadow:0 0 7px 2px rgba(234,244,251,.95);animation:pulseDot 1.1s ease-in-out infinite}
+@keyframes chTfPulse{0%,100%{box-shadow:0 0 0 0 rgba(59,126,161,.55)}50%{box-shadow:0 0 0 7px rgba(59,126,161,0)}}
+/* Channel lain tetap netral + ikon agar tidak tertukar dengan COD/Transfer */
+.b-ch.cb.ch-wa{border-color:rgba(37,211,102,.45)}
+.b-ch.cb.ch-general{border-color:var(--border)}
+[data-theme="dark"] .b-ch.cb.ch-wa_cod{background:linear-gradient(135deg,#178A4A,#1FBE5C);color:#F2FFF7}
+[data-theme="dark"] .b-ch.cb.ch-wa_tf{background:linear-gradient(135deg,#2B7EA8,#5CA3C7);color:#08131C;border-color:rgba(120,190,225,.6)}
 tr.adset-row td{background:var(--sub);font-size:12px;color:var(--muted)}
 .expand-btn{background:var(--sub);border:1px solid var(--border);border-radius:5px;color:var(--text);cursor:pointer;font-size:11px;padding:2px 7px;margin-right:6px}
 .expand-btn:hover{border-color:var(--gold);color:var(--gold)}

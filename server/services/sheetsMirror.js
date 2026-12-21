@@ -13,7 +13,7 @@ const { query } = require("../db/pool");
 const TAB_SCHEMAS = {
   orders_master: [
     "id", "external_order_id", "order_date", "source_order_date", "parent_channel", "channel_code",
-    "customer_name", "customer_wa", "payment_method", "aggregator", "courier",
+    "customer_name", "customer_wa", "customer_address", "payment_method", "aggregator", "courier",
     "items_summary", "total_weight_kg", "gross_amount", "shipping_cost",
     "platform_or_cod_fee", "other_deductions", "estimated_net_payout",
     "actual_net_payout", "total_hpp_product", "total_hpp_bonus", "total_packing_cost",

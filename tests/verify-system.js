@@ -181,6 +181,19 @@ async function run() {
     // Changing a feeding field must still recompute the fee (KiriminAja COD 3% of 100000)
     const afterGross = await req(`/orders/${pid}`, { method: "PUT", cookie: ownerCookie, body: { gross_amount: 100000 } });
     assert.strictEqual(Number(afterGross.data.order.platform_or_cod_fee), 3000, "Fee must recompute when gross_amount changes");
+    // 6c. customer_address survives create + inline-table edit, and is mirrored to orders_master
+    const addr1 = "Jl. Melati No. 5, RT 02/RW 03, Kel. Sukamaju, Kec. Cilandak, Jakarta Selatan 12430";
+    const addrCreated = await req("/orders", {
+      method: "POST", cookie: ownerCookie,
+      body: { external_order_id: "TEST-ADDR-001", order_date: today, customer_name: "Alamat Uji", customer_address: addr1, payment_method: "COD", gross_amount: 60000, items: [{ sku_code: "PEDAS_500G", qty: 1, bonus_type: "REGULAR" }] }
+    });
+    assert.strictEqual(addrCreated.data.order.customer_address, addr1, "Address must be saved on create");
+    const addr2 = "Jl. Kenanga No. 9, Bandung 40123 (patokan: depan masjid)";
+    const addrEdited = await req(`/orders/${addrCreated.data.order.id}`, { method: "PUT", cookie: ownerCookie, body: { customer_address: addr2 } });
+    assert.strictEqual(addrEdited.data.order.customer_address, addr2, "Address must be editable (inline cell / modal)");
+    assert(require("../server/services/sheetsMirror").TAB_SCHEMAS.orders_master.includes("customer_address"), "orders_master backup tab must include customer_address");
+    const addrListed = await req(`/orders?since=${today}&until=${today}`, { cookie: ownerCookie });
+    assert.strictEqual(addrListed.data.orders.find((o) => o.id === addrCreated.data.order.id).customer_address, addr2, "Address must come back in the order list the table renders");
 
     // 6b. /ad-spends/slot-config must not be captured by the "/ad-spends/:id" route
     const slotCfg = await req("/ad-spends/slot-config", { method: "PUT", cookie: ownerCookie, body: { google_enabled: false } });

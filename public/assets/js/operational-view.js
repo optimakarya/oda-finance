@@ -1,7 +1,7 @@
 /* Operasional Order: Riwayat Pesanan (CRUD), Closing WA (AI + SKU + Ongkir/COD), Marketplace Batch/Paste, Kirim WA Manual, Return */
 (function () {
   const { api, h, state, rangeQS, withBtn, toast, openModal, closeModal, confirmDialog, formFields, readForm, can } = ODA;
-  const { $, $$, esc, rp, fmtDate, today, finBadge, delivBadge, CHANNEL_LABEL } = h;
+  const { $, $$, esc, rp, fmtDate, today, finBadge, delivBadge, CHANNEL_LABEL, channelBadge } = h;
   let activeTab = "global";
   let pendingChannelFilter = null;
   let waItems = [{ sku_code: "PEDAS_500G", qty: 1, bonus_type: "REGULAR" }];
@@ -104,11 +104,11 @@
         </div>
         <table id="ordersSheetTable">
         <thead><tr>
-          <th>Aksi</th><th>Tanggal</th><th>ID Pesanan</th><th>Channel</th><th>Pelanggan</th><th>WhatsApp</th><th>Item / SKU</th>
+          <th>Aksi</th><th>Tanggal</th><th>Channel</th><th>Pelanggan</th><th>WhatsApp</th><th>Alamat</th><th>Item / SKU</th>
           <th class="r">Omzet Kotor</th><th class="r">Ongkir</th><th class="r">Fee/Potongan</th>
           <th class="r">Est. Cair</th><th class="r">Cair Aktual</th>
           ${showFin ? `<th class="r">HPP+Pack</th>` : ""}
-          <th>Kirim</th><th>Finance</th>
+          <th>Kirim</th><th>Finance</th><th>ID Pesanan</th>
         </tr></thead>
         <tbody>${orders.map((o, rIdx) => {
           const hppTotal = Number(o.total_hpp_product || 0) + Number(o.total_hpp_bonus || 0) + Number(o.total_packing_cost || 0);
@@ -121,10 +121,10 @@
               <button class="icon-btn" data-del="${o.id}" title="Hapus" style="color:var(--coral)">🗑️</button>
             </div></td>
             ${sc("order_date", "date", fmtDate(o.order_date), fmtDate(o.order_date))}
-            ${sc("external_order_id", "text", o.external_order_id, `<b>${esc(o.external_order_id)}</b>`)}
-            <td><span class="badge b-ch">${esc(CHANNEL_LABEL[o.channel_code] || o.channel_code)}</span></td>
+            <td>${channelBadge(o.channel_code)}</td>
             ${sc("customer_name", "text", o.customer_name, `<b>${esc(o.customer_name)}</b>`, "wrap")}
             ${sc("customer_wa", "text", o.customer_wa || "", esc(o.customer_wa || "—"))}
+            ${sc("customer_address", "text", o.customer_address || "", esc(o.customer_address || "—"), "wrap")}
             <td class="wrap">${esc(o.items_summary || "—")}</td>
             ${sc("gross_amount", "number", o.gross_amount, rp(o.gross_amount), "r")}
             ${sc("shipping_cost", "number", o.shipping_cost, rp(o.shipping_cost), "r")}
@@ -138,8 +138,9 @@
             ${showFin
               ? sc("finance_status", "select", o.finance_status, finBadge(o.finance_status))
               : `<td>${finBadge(o.finance_status)}</td>`}
+            ${sc("external_order_id", "text", o.external_order_id, `<b>${esc(o.external_order_id)}</b>`)}
           </tr>`;
-        }).join("") || `<tr><td colspan="${showFin ? 15 : 14}" style="text-align:center;padding:24px" class="hint">Belum ada pesanan pada rentang tanggal ini.</td></tr>`}</tbody>
+        }).join("") || `<tr><td colspan="${showFin ? 16 : 15}" style="text-align:center;padding:24px" class="hint">Belum ada pesanan pada rentang tanggal ini.</td></tr>`}</tbody>
       </table>`;
 
       const map = Object.fromEntries(orders.map((o) => [o.id, o]));
@@ -359,7 +360,7 @@
             ${can("finance") ? `<button class="icon-btn" data-drts="${r.id}" style="color:var(--coral)" title="Hapus">🗑️</button>` : "—"}
           </div></td>
           <td>${fmtDate(r.return_date)}</td>
-          <td><span class="badge b-ch">${esc(CHANNEL_LABEL[r.channel_code] || r.channel_code)}</span></td>
+          <td>${channelBadge(r.channel_code)}</td>
           <td class="wrap"><b>${esc(r.customer_name || r.external_order_id || "—")}</b><div class="hint">${esc(r.aggregator || "")} · ${esc(r.courier || "")}</div></td>
           <td class="r">${rp(r.outbound_shipping_loss)}</td><td class="r">${rp(r.return_shipping_loss)}</td>
           <td class="r">${rp(r.damaged_packing_loss)}</td><td class="r">${rp(r.damaged_product_hpp_loss)}</td>
@@ -381,6 +382,7 @@
       { name: "external_order_id", label: "ID Pesanan" },
       { name: "customer_name", label: "Nama Pelanggan" },
       { name: "customer_wa", label: "No. WhatsApp" },
+      { name: "customer_address", label: "Alamat Lengkap", type: "textarea", full: true },
       { name: "aggregator", label: "Aggregator / Platform" },
       { name: "courier", label: "Kurir" },
       { name: "resi_number", label: "No. Resi" },
@@ -1485,7 +1487,7 @@
           <tbody>${data.packingList.map((p) => `<tr>
             <td>${esc(p.order_date)}</td>
             <td><b>${esc(p.external_order_id)}</b></td>
-            <td><span class="badge b-ch">${CHANNEL_LABEL[p.channel_code] || p.channel_code}</span></td>
+            <td>${channelBadge(p.channel_code)}</td>
             <td class="wrap"><b>${esc(p.customer_name)}</b>${p.customer_wa ? `<br><span class="hint">${esc(p.customer_wa)}</span>` : ""}</td>
             <td>${esc(p.aggregator || "—")}${p.courier ? ` / ${esc(p.courier)}` : ""}</td>
             <td class="wrap">${esc(p.items_summary)}</td>

@@ -1,7 +1,7 @@
 /* Finance Workspace, Biaya Iklan Non-API, & Master/Pengaturan (SKU, Fee, Koneksi PG/Sheets, RBAC, Audit Log) */
 (function () {
   const { api, h, state, rangeQS, withBtn, toast, openModal, closeModal, confirmDialog, formFields, readForm, can } = ODA;
-  const { $, $$, esc, rp, fmtDate, today, CHANNEL_LABEL } = h;
+  const { $, $$, esc, rp, fmtDate, today, CHANNEL_LABEL, channelBadge } = h;
   let finTab = "settle";
   let setTab = "ingredients";
   let adsTab = "ALL";
@@ -129,7 +129,7 @@
       <div class="table-wrap"><table>
         <thead><tr><th>Tanggal</th><th>Channel</th><th>Pelanggan / Kurir</th><th class="r">Ongkir Pergi</th><th class="r">Ongkir Retur</th><th class="r">Packing</th><th class="r">HPP Rusak</th><th class="r">Total Loss Riil</th><th>Aksi</th></tr></thead>
         <tbody>${rows.map((r) => `<tr>
-          <td>${fmtDate(r.return_date)}</td><td><span class="badge b-ch">${esc(CHANNEL_LABEL[r.channel_code] || r.channel_code)}</span></td>
+          <td>${fmtDate(r.return_date)}</td><td>${channelBadge(r.channel_code)}</td>
           <td class="wrap"><b>${esc(r.customer_name || r.external_order_id || "—")}</b><div class="hint">${esc(r.aggregator || "")} · ${esc(r.courier || "")} ${r.is_restocked ? "· Restock" : "· Rusak"}</div></td>
           <td class="r">${rp(r.outbound_shipping_loss)}</td><td class="r">${rp(r.return_shipping_loss)}</td>
           <td class="r">${rp(r.damaged_packing_loss)}</td><td class="r">${rp(r.damaged_product_hpp_loss)}</td>
@@ -145,7 +145,7 @@
       const r = map[b.dataset.er];
       openModal("Edit Paket Return", formFields([
         { name: "return_date", label: "Tanggal", type: "date" },
-        { name: "channel_code", label: "Channel", type: "select", options: ["WA_COD", "WA_TF", "SHOPEE", "TIKTOK", "OTHER"] },
+        { name: "channel_code", label: "Channel", type: "select", options: [["WA_COD", "🛡 WA COD"], ["WA_TF", "🏦 WA Transfer"], ["SHOPEE", "🛒 Shopee"], ["TIKTOK", "🎵 TikTok"], ["OTHER", "🏪 Lainnya"]], render: channelBadge },
         { name: "outbound_shipping_loss", label: "Ongkir Pergi (Rp)", type: "number" },
         { name: "return_shipping_loss", label: "Ongkir Retur (Rp)", type: "number" },
         { name: "damaged_packing_loss", label: "Packing Rusak (Rp)", type: "number" },
@@ -167,7 +167,7 @@
     const opexFields = [
       { name: "expense_date", label: "Tanggal", type: "date", value: today() },
       { name: "category", label: "Kategori", type: "select", options: ["GAJI_TETAP", "KOMISI_CS", "SEWA_UTILITAS", "INTERNET_SERVER", "OPERASIONAL_GUDANG", "PAJAK_ADMIN_BANK", "LAINNYA"] },
-      { name: "allocated_channel", label: "Alokasi Channel", type: "select", options: [["GENERAL", "Umum (Bottom-Line)"], ["WHATSAPP", "WhatsApp"], ["SHOPEE", "Shopee"], ["TIKTOK", "TikTok Shop"], ["OTHER", "Lainnya"]] },
+      { name: "allocated_channel", label: "Alokasi Channel", type: "select", options: [["GENERAL", "🏢 Umum (Bottom-Line)"], ["WHATSAPP", "💬 WhatsApp"], ["SHOPEE", "🛒 Shopee"], ["TIKTOK", "🎵 TikTok Shop"], ["OTHER", "🏪 Lainnya"]], render: channelBadge },
       { name: "amount", label: "Nominal (Rp)", type: "number" },
       { name: "payment_account", label: "Rekening / Kas", placeholder: "BCA Bisnis / Kas Kecil" },
       { name: "description", label: "Keterangan", type: "textarea", full: true }
@@ -181,7 +181,7 @@
         <thead><tr><th>Tanggal</th><th>Kategori</th><th>Alokasi</th><th>Keterangan</th><th>Rekening</th><th class="r">Nominal</th><th>Aksi</th></tr></thead>
         <tbody>${rows.map((r) => `<tr>
           <td>${fmtDate(r.expense_date)}</td><td><b>${esc(r.category)}</b></td>
-          <td><span class="badge b-ch">${esc(CHANNEL_LABEL[r.allocated_channel] || r.allocated_channel)}</span></td>
+          <td>${channelBadge(r.allocated_channel)}</td>
           <td class="wrap">${esc(r.description || "—")}</td><td>${esc(r.payment_account || "—")}</td>
           <td class="r neg"><b>${rp(r.amount)}</b></td>
           <td><div class="row-actions">
@@ -361,7 +361,7 @@
         { name: "spend_date", label: "Tanggal Mulai", type: "date", value: today() },
         { name: "end_date", label: "Tanggal Selesai", type: "date", value: today() },
         { name: "platform", label: "Platform Iklan", type: "select", value: plat, options: [["META", "Meta"], ["GOOGLE", "Google"], ["SHOPEE_ADS", "Shopee Ads (GMV Max / CPAS)"], ["TIKTOK_ADS", "TikTok Ads"], ["OTHER", "Lainnya / Endorse"]] },
-        { name: "target_channel", label: "Channel Tujuan Penjualan", type: "select", value: defaultCh, options: [["WHATSAPP", "WhatsApp (LPWA / CTWA)"], ["SHOPEE", "Shopee (GMV Max / CPAS / LP)"], ["TIKTOK", "TikTok Shop"], ["OTHER", "Channel Lainnya"]] },
+        { name: "target_channel", label: "Channel Tujuan Penjualan", type: "select", value: defaultCh, options: [["WHATSAPP", "💬 WhatsApp (LPWA / CTWA)"], ["WA_COD", "🛡 WA COD"], ["WA_TF", "🏦 WA Transfer"], ["SHOPEE", "🛒 Shopee (GMV Max / CPAS / LP)"], ["TIKTOK", "🎵 TikTok Shop"], ["OTHER", "🏪 Channel Lainnya"]], render: channelBadge },
         { name: "placement_detail", label: "Tipe / Penempatan Iklan", type: "select", options: placementOpts },
         { name: "campaign_name", label: "Nama Campaign (Opsional)" },
         { name: "raw_spend", label: "Biaya Iklan Sebelum Pajak (Rp)", type: "number" },
@@ -534,7 +534,7 @@
           ${sc("spend_date", "date", fmtDate(r.spend_date), `<b>${fmtDate(r.spend_date)}</b>`)}
           ${sc("platform", "select", r.platform, `<b>${esc(r.platform)}</b>`)}
           ${sc("placement_detail", "text", r.placement_detail || "", `<span class="badge b-est">${esc(r.placement_detail || "—")}</span>`)}
-          ${sc("target_channel", "select", r.target_channel, `<span class="badge b-ch">${esc(CHANNEL_LABEL[r.target_channel] || r.target_channel)}</span>`)}
+          ${sc("target_channel", "select", r.target_channel, channelBadge(r.target_channel))}
           ${sc("campaign_name", "text", r.campaign_name || "", isVirt ? `<span class="hint">Slot harian otomatis</span>` : esc(r.campaign_name || "—"), "wrap")}
           ${sc("raw_spend", "number", isVirt ? "" : r.raw_spend, isVirt ? `<span class="spend-prompt">Ketik Rp...</span>` : rp(r.raw_spend), "r")}
           ${sc("tax_pct", "number", r.tax_pct, `${r.tax_pct}%`, "r")}

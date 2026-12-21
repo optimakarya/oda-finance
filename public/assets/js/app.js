@@ -32,7 +32,21 @@ window.ODA = (function () {
   const today = () => ymd(new Date());
   const can = (perm) => (state.user?.permissions || []).includes(perm);
   const signClass = (v) => (num(v) >= 0 ? "pos" : "neg");
-  const CHANNEL_LABEL = { WA_COD: "WA COD", WA_TF: "WA Transfer", WHATSAPP: "WhatsApp", SHOPEE: "Shopee", TIKTOK: "TikTok Shop", OTHER: "Lainnya", GENERAL: "Umum" };
+  const CHANNEL_META = {
+    WA_COD: { label: "WA COD", glyph: "🛡", cls: "ch-wa_cod", tip: "COD — bayar di tempat, uang masuk lewat kurir/aggregator" },
+    WA_TF: { label: "WA Transfer", glyph: "🏦", cls: "ch-wa_tf", tip: "Transfer bank / QRIS — uang masuk langsung ke rekening" },
+    WHATSAPP: { label: "WhatsApp", glyph: "💬", cls: "ch-wa", tip: "WhatsApp (COD + Transfer)" },
+    SHOPEE: { label: "Shopee", glyph: "🛒", cls: "ch-shopee", tip: "Shopee" },
+    TIKTOK: { label: "TikTok Shop", glyph: "🎵", cls: "ch-tiktok", tip: "TikTok Shop" },
+    OTHER: { label: "Lainnya", glyph: "🏪", cls: "ch-other", tip: "Channel lainnya" },
+    GENERAL: { label: "Umum", glyph: "🏢", cls: "ch-general", tip: "Alokasi umum (bottom-line)" }
+  };
+  const CHANNEL_LABEL = Object.fromEntries(Object.entries(CHANNEL_META).map(([k, v]) => [k, v.label]));
+  const channelBadge = (code) => {
+    const key = String(code || "").toUpperCase();
+    const meta = CHANNEL_META[key] || { label: key || "—", glyph: "🏷", cls: "ch-other", tip: key || "Channel tidak dikenal" };
+    return `<span class="badge b-ch cb ${meta.cls}" title="${esc(meta.tip)}"><span class="cb-ico">${meta.glyph}</span>${esc(meta.label)}</span>`;
+  };
   const finBadge = (s) => {
     const m = { SETTLED: "b-settled", ESTIMATED: "b-est", UNVERIFIED_TF: "b-unv", VOID: "b-void" };
     const l = { SETTLED: "CAIR", ESTIMATED: "ESTIMASI", UNVERIFIED_TF: "CEK TF", VOID: "VOID" };
@@ -93,6 +107,11 @@ window.ODA = (function () {
   function openModal(title, bodyHtml, buttons = []) {
     $("#modalTitle").textContent = title;
     $("#modalBody").innerHTML = bodyHtml;
+    $$("#modalBody select").forEach((sel) => {
+      const fn = badgeRenderers.get(sel.name);
+      const slot = $(`#modalBody [data-badge-for="${sel.name}"]`);
+      if (fn && slot) sel.onchange = () => { slot.innerHTML = fn(sel.value); };
+    });
     const foot = $("#modalFoot");
     foot.innerHTML = "";
     buttons.forEach((b) => {
@@ -113,12 +132,21 @@ window.ODA = (function () {
     ]);
   }
 
-  /** Builds form fields from schema: [{name,label,type,options,full,step,value}] */
+  /** Builds form fields from schema: [{name,label,type,options,full,step,value,render}] (render = custom HTML value builder for select) */
+  const badgeRenderers = new Map();
   function formFields(fields, data = {}) {
+    badgeRenderers.clear();
     return `<div class="form-grid">${fields.map((f) => {
       const v = data[f.name] ?? f.value ?? "";
       let input;
-      if (f.type === "select") input = `<select name="${f.name}">${f.options.map((o) => { const [val, lab] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${String(val) === String(v) ? "selected" : ""}>${esc(lab)}</option>`; }).join("")}</select>`;
+      if (f.type === "select") {
+        const opts = f.options.map((o) => { const [val, lab] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(val)}" ${String(val) === String(v) ? "selected" : ""}>${esc(lab)}</option>`; }).join("");
+        input = `<select name="${f.name}">${opts}</select>`;
+        if (f.render) {
+          input += `<div class="field-badge" data-badge-for="${f.name}">${f.render(v)}</div>`;
+          badgeRenderers.set(f.name, f.render);
+        }
+      }
       else if (f.type === "textarea") input = `<textarea name="${f.name}" rows="2">${esc(v)}</textarea>`;
       else if (f.type === "checkbox") input = `<label style="text-transform:none;display:flex;gap:6px;align-items:center"><input type="checkbox" name="${f.name}" ${v === true || v === "true" ? "checked" : ""}/> ${esc(f.checkLabel || "Ya")}</label>`;
       else input = `<input name="${f.name}" type="${f.type || "text"}" ${f.step ? `step="${f.step}"` : ""} value="${esc(f.type === "date" ? fmtDate(v === "—" ? "" : v) : v)}" ${f.placeholder ? `placeholder="${esc(f.placeholder)}"` : ""}/>`;
@@ -392,6 +420,6 @@ window.ODA = (function () {
   return {
     state, views, api, toast, withBtn, openModal, closeModal, confirmDialog, formFields, readForm,
     resolveRange, rangeQS, navigate, refreshStatus, can, boot,
-    h: { $, $$, esc, num, rp, pct, fmtDate, today, signClass, finBadge, delivBadge, CHANNEL_LABEL }
+    h: { $, $$, esc, num, rp, pct, fmtDate, today, signClass, finBadge, delivBadge, CHANNEL_LABEL, channelBadge }
   };
 })();

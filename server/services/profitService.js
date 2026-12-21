@@ -544,6 +544,10 @@ async function computePnlReport({ since, until, mode = "order_date" }) {
     b.netRoas = b.adSpend > 0 ? b.netRevenue / b.adSpend : null;
   });
 
+  // Pecahan omzet WhatsApp per metode bayar — dipakai untuk bar pembanding COD vs Transfer
+  buckets.WHATSAPP.waCodOmzet = buckets.WA_COD.grossOmzet;
+  buckets.WHATSAPP.waTfOmzet = buckets.WA_TF.grossOmzet;
+
   const bottomLineNetProfit = buckets.TOTAL.channelNetProfit - generalOpex;
   const bottomLineMarginPct =
     buckets.TOTAL.grossOmzet > 0

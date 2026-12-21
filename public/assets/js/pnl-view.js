@@ -1,7 +1,9 @@
 /* Executive Profit per Channel (P&L Waterfall) — Guided UX & Elegant Animations */
 (function () {
   const { api, h, rangeQS, withBtn, toast, can, openModal, closeModal, formFields, readForm } = ODA;
-  const { $, $$, esc, rp, pct, num, signClass } = h;
+  const { $, $$, esc, rp, pct, num, signClass, channelBadge } = h;
+  const CH_GLYPH = { WA_COD: "🛡 COD", WA_TF: "🏦 Transfer", WHATSAPP: "💬 WhatsApp", SHOPEE: "🛒 Shopee", TIKTOK: "🎵 TikTok", OTHER: "🏪 Lainnya", TOTAL: "Σ Total" };
+  const chLabel = (c) => CH_GLYPH[c.key] || c.label;
 
   let mode = localStorage.getItem("oda_pnl_mode") || "order_date";
   let tableDetail = localStorage.getItem("oda_pnl_detail_v2") === "compact" ? "compact" : "full";
@@ -211,7 +213,7 @@
           <span class="hint">Klik <b>Rincian</b> untuk bedah biaya channel atau <b>Lihat Order</b> untuk cek transaksinya</span>
         </div>
         <div class="ch-grid">
-          ${renderChannelCard(data.buckets.WHATSAPP, "ch-wa", "💬 WhatsApp", `COD: ${rp(data.buckets.WA_COD.channelNetProfit)} · Transfer: ${rp(data.buckets.WA_TF.channelNetProfit)}`, bestKey === "WHATSAPP", "WHATSAPP", cmp?.byChannel?.WHATSAPP)}
+          ${renderChannelCard(data.buckets.WHATSAPP, "ch-wa", "💬 WhatsApp", `<span class="ch-split"><span class="ch-split-i">${channelBadge("WA_COD")}<b>${rp(data.buckets.WA_COD.channelNetProfit)}</b></span><span class="ch-split-i">${channelBadge("WA_TF")}<b>${rp(data.buckets.WA_TF.channelNetProfit)}</b></span></span>`, bestKey === "WHATSAPP", "WHATSAPP", cmp?.byChannel?.WHATSAPP)}
           ${renderChannelCard(data.buckets.SHOPEE, "ch-shopee", "🛒 Shopee", `Potongan aplikasi: ${rp(data.buckets.SHOPEE.totalDeductions)}`, bestKey === "SHOPEE", "SHOPEE", cmp?.byChannel?.SHOPEE)}
           ${renderChannelCard(data.buckets.TIKTOK, "ch-tiktok", "🎵 TikTok Shop", `Potongan aplikasi: ${rp(data.buckets.TIKTOK.totalDeductions)}`, bestKey === "TIKTOK", "TIKTOK", cmp?.byChannel?.TIKTOK)}
           ${renderChannelCard(data.buckets.OTHER, "ch-other", "🏪 Channel Lainnya", `Potongan aplikasi: ${rp(data.buckets.OTHER.totalDeductions)}`, bestKey === "OTHER", "OTHER", cmp?.byChannel?.OTHER)}
@@ -237,8 +239,8 @@
             ${can("finance") ? `<button type="button" class="link-chip" id="btnGoFinance">🏦 Buka Rekonsiliasi →</button>` : ""}
           </div>
           <div class="mini-list">
-            ${Object.values(ps.byGroup).map((g) => `<div class="mini-row">
-              <span>${esc(g.label)} <span class="hint">(${g.count} pesanan)</span></span>
+            ${Object.entries(ps.byGroup).map(([gk, g]) => `<div class="mini-row">
+              <span>${gk === "waCodAggregator" ? channelBadge("WA_COD") : gk === "waTransferUnverified" ? channelBadge("WA_TF") : ""}${esc(g.label)} <span class="hint">(${g.count} pesanan)</span></span>
               <b style="color:${g.amount > 0 ? "var(--blue)" : "var(--muted)"}">${rp(g.amount)}</b>
             </div>`).join("")}
           </div>
@@ -264,7 +266,7 @@
         </div>
         <div class="table-wrap">
           <table class="pnl-table" id="pnlWaterfallTable">
-            <thead><tr><th>Komponen Laba Rugi</th>${cols.map((c) => `<th class="r ${c.key === "TOTAL" ? "total-col" : ""}">${esc(c.label)}</th>`).join("")}</tr></thead>
+            <thead><tr><th>Komponen Laba Rugi</th>${cols.map((c) => `<th class="r ${c.key === "TOTAL" ? "total-col" : ""} ${c.key === "WA_COD" ? "col-cod" : c.key === "WA_TF" ? "col-tf" : ""}">${esc(chLabel(c))}</th>`).join("")}</tr></thead>
             <tbody>${buildRows(cols, data, tableDetail === "compact")}</tbody>
           </table>
         </div>
@@ -359,6 +361,9 @@
     const hppPct = Math.max(0, Math.min(100 - deductPct, (b.totalHppAndPacking / base) * 100));
     const adRtsPct = Math.max(0, Math.min(100 - deductPct - hppPct, ((b.adSpend + b.rtsLoss + b.commission + b.allocatedOpex) / base) * 100));
     const profPct = Math.max(0, 100 - deductPct - hppPct - adRtsPct);
+    const waTotal = Number(b.waCodOmzet || 0) + Number(b.waTfOmzet || 0);
+    const codShare = waTotal > 0 ? Math.round((b.waCodOmzet / waTotal) * 100) : 50;
+    const tfShare = 100 - codShare;
 
     let statusHint = "Belum ada transaksi";
     if (b.ordersCount > 0 || b.adSpend > 0 || b.rtsLoss > 0) {
@@ -380,6 +385,10 @@
           ${chCmp ? renderTrend(chCmp.deltaPct, "") : ""}
         </div>
         <div class="hint">${esc(statusHint)} · ${subtitle}</div>
+        ${b.key === "WHATSAPP" ? `<div class="ch-split-row">
+          ${channelBadge("WA_COD")}<span class="ch-split-bar cod" style="width:${codShare}%"></span>
+          ${channelBadge("WA_TF")}<span class="ch-split-bar tf" style="width:${tfShare}%"></span>
+        </div>` : ""}
 
         <div class="ch-comp-wrap" title="Komposisi penggunaan Omzet Kotor pada channel ini">
           <div class="ch-comp-bar">
@@ -443,7 +452,7 @@
       return `<tr class="${cls} ${collapseCls}"><td class="${indent ? "indent" : ""}">${label}</td>${cols.map((c) => {
         const v = fn(c);
         const colorCls = cls === "final" || cls === "subtotal" ? signClass(v) : "";
-        return `<td class="r ${c.key === "TOTAL" ? "total-col" : ""} ${colorCls}">${fmt(v)}</td>`;
+        return `<td class="r ${c.key === "TOTAL" ? "total-col" : ""} ${c.key === "WA_COD" ? "col-cod" : c.key === "WA_TF" ? "col-tf" : ""} ${colorCls}">${fmt(v)}</td>`;
       }).join("")}</tr>`;
     };
     const intFmt = (v) => Math.round(num(v)).toLocaleString("id-ID");
@@ -475,8 +484,8 @@
       row("= PROFIT BERSIH CHANNEL", (c) => c.channelNetProfit, { cls: "final" }),
       row("Net margin (dari omzet)", (c) => c.netMarginPct, { indent: true, fmt: pct }),
       row("Real Net ROAS (Net Revenue ÷ Iklan)", (c) => c.netRoas, { indent: true, fmt: (v) => (v ? v.toFixed(2) + "x" : "—"), detail: true }),
-      `<tr><td class="indent">(−) OPEX umum perusahaan</td>${cols.map((c) => `<td class="r ${c.key === "TOTAL" ? "total-col" : ""}">${c.key === "TOTAL" ? sub(data.generalOpex) : ""}</td>`).join("")}</tr>`,
-      `<tr class="final"><td>= PROFIT BERSIH AKHIR PERUSAHAAN</td>${cols.map((c) => `<td class="r ${c.key === "TOTAL" ? "total-col " + signClass(data.bottomLineNetProfit) : ""}">${c.key === "TOTAL" ? rp(data.bottomLineNetProfit) : ""}</td>`).join("")}</tr>`
+      `<tr><td class="indent">(−) OPEX umum perusahaan</td>${cols.map((c) => `<td class="r ${c.key === "TOTAL" ? "total-col" : ""} ${c.key === "WA_COD" ? "col-cod" : c.key === "WA_TF" ? "col-tf" : ""}">${c.key === "TOTAL" ? sub(data.generalOpex) : ""}</td>`).join("")}</tr>`,
+      `<tr class="final"><td>= PROFIT BERSIH AKHIR PERUSAHAAN</td>${cols.map((c) => `<td class="r ${c.key === "TOTAL" ? "total-col " + signClass(data.bottomLineNetProfit) : ""} ${c.key === "WA_COD" ? "col-cod" : c.key === "WA_TF" ? "col-tf" : ""}">${c.key === "TOTAL" ? rp(data.bottomLineNetProfit) : ""}</td>`).join("")}</tr>`
     ].join("");
   }
 
@@ -504,7 +513,7 @@
 
     chart = new Chart(ctx, {
       type: "bar",
-      data: { labels: cols.map((c) => c.label), datasets },
+      data: { labels: cols.map(chLabel), datasets },
       options: {
         responsive: true,
         maintainAspectRatio: false,
