@@ -217,7 +217,10 @@ window.ODA = (function () {
     $("#userBadge").innerHTML = `<b>${esc(state.user.display_name || state.user.username)}</b><br><span class="hint">${roleLabel}</span>`;
   }
 
+  let navSeq = 0;
   async function navigate(id) {
+    const seq = ++navSeq;
+    const stale = () => seq !== navSeq;
     const allowed = NAV.filter((n) => can(n.perm) || n.id === "settings");
     if (!allowed.find((n) => n.id === id)) id = allowed[0]?.id;
     state.view = id;
@@ -229,11 +232,11 @@ window.ODA = (function () {
     const root = $("#view");
     root.innerHTML = `<div class="hint" style="padding:30px;text-align:center"><span class="spinner" style="border-top-color:var(--gold)"></span> Memuat...</div>`;
     try {
-      if (views[id]) await views[id](root);
+      if (views[id]) await views[id](root, stale);
     } catch (e) {
-      root.innerHTML = `<div class="error-box">⚠ ${esc(e.message)}</div>`;
+      if (!stale()) root.innerHTML = `<div class="error-box">⚠ ${esc(e.message)}</div>`;
     }
-    refreshStatus();
+    if (!stale()) refreshStatus();
   }
 
   // ---------- Auth ----------
@@ -261,7 +264,7 @@ window.ODA = (function () {
     document.documentElement.setAttribute("data-theme", state.theme);
     const themeItem = $("#btnThemeMenu");
     if (themeItem) themeItem.classList.toggle("on", state.theme === "dark");
-    if (state.view) navigate(state.view);
+    if (typeof ODA.onThemeChange === "function") ODA.onThemeChange();
   }
 
   async function doLogout() {

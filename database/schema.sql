@@ -157,6 +157,7 @@ CREATE TABLE IF NOT EXISTS returns_rts (
 
 CREATE INDEX IF NOT EXISTS idx_returns_date ON returns_rts(return_date);
 CREATE INDEX IF NOT EXISTS idx_returns_channel ON returns_rts(parent_channel);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_returns_order ON returns_rts(order_id) WHERE order_id IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS opex_expenses (
     id UUID PRIMARY KEY,

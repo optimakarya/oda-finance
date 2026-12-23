@@ -5,10 +5,14 @@ async function getSettingsMap() {
   const res = await query("SELECT setting_key, setting_value FROM system_settings");
   const merged = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
   for (const row of res.rows) {
-    merged[row.setting_key] =
+    const parsed =
       typeof row.setting_value === "string"
         ? JSON.parse(row.setting_value)
         : row.setting_value;
+    merged[row.setting_key] =
+      DEFAULT_SETTINGS[row.setting_key] && typeof DEFAULT_SETTINGS[row.setting_key] === "object" && !Array.isArray(DEFAULT_SETTINGS[row.setting_key])
+        ? { ...DEFAULT_SETTINGS[row.setting_key], ...(parsed || {}) }
+        : parsed;
   }
   return merged;
 }
@@ -89,7 +93,7 @@ function calculateOrderFinancials(input, skus, settings) {
       else if (mp.includes("tiktok")) channelCode = "TIKTOK";
       else channelCode = "OTHER";
     } else {
-      channelCode = paymentMethod.includes("TRANSFER") ? "WA_TF" : "WA_COD";
+      channelCode = paymentMethod === "COD" ? "WA_COD" : "WA_TF";
     }
   }
 
@@ -117,9 +121,13 @@ function calculateOrderFinancials(input, skus, settings) {
   const resolvedItems = [];
   const summaryParts = [];
 
+  const isExplicitItems = Array.isArray(input.items) && input.items.length > 0;
   for (const item of rawItems) {
     const qty = Math.max(1, parseInt(item.qty, 10) || 1);
     const sku = skuMap[item.sku_code];
+    if (isExplicitItems && !sku && item.unit_hpp_override === undefined) {
+      throw Object.assign(new Error(`Kode SKU '${item.sku_code}' tidak ditemukan di Master SKU.`), { status: 400 });
+    }
     const bonusType = (item.bonus_type || (item.is_bonus_or_ng ? "BONUS" : "REGULAR")).toUpperCase();
     const isBonus = bonusType === "BONUS" || bonusType === "NG";
 
@@ -206,7 +214,7 @@ function calculateOrderFinancials(input, skus, settings) {
       input.estimated_net_payout !== null &&
       input.estimated_net_payout !== ""
     ) {
-      platformOrCodFee = Math.max(0, grossAmount - Number(input.estimated_net_payout) - otherDeductions);
+      platformOrCodFee = Math.max(0, grossAmount - shippingCost - Number(input.estimated_net_payout) - otherDeductions);
     } else {
       const mpKey =
         channelCode === "SHOPEE"
@@ -250,16 +258,19 @@ function calculateOrderFinancials(input, skus, settings) {
     }
   }
 
-  const defaultCsComm =
-    parentChannel === "WHATSAPP"
-      ? Number(settings.operational_costs?.cs_commission_wa_delivered || 0)
-      : 0;
+  const commMode = settings.operational_costs?.cs_commission_mode || "on_delivered";
+  const isEligibleForComm =
+    parentChannel === "WHATSAPP" &&
+    deliveryStatus !== "RTS" &&
+    deliveryStatus !== "CANCELLED" &&
+    (commMode === "on_create" || deliveryStatus === "DELIVERED");
+  const defaultCsComm = isEligibleForComm
+    ? Number(settings.operational_costs?.cs_commission_wa_delivered || 0)
+    : 0;
   const csCommission =
     input.cs_commission !== undefined && input.cs_commission !== null && input.cs_commission !== ""
       ? Number(input.cs_commission)
-      : deliveryStatus === "RTS" || deliveryStatus === "CANCELLED"
-        ? 0
-        : defaultCsComm;
+      : defaultCsComm;
 
   return {
     channel_code: channelCode,
@@ -291,6 +302,7 @@ function createEmptyBucket(key, label, isSubChannel = false) {
     isSubChannel,
     ordersCount: 0,
     settledOrdersCount: 0,
+    estimatedOrdersCount: 0,
     rtsCount: 0,
     rtsRatePct: 0,
     totalWeightKg: 0,
@@ -301,6 +313,7 @@ function createEmptyBucket(key, label, isSubChannel = false) {
     settlementVariance: 0,
     totalDeductions: 0,
     netRevenue: 0,
+    estimatedNetRevenue: 0,
     hppProduct: 0,
     hppBonus: 0,
     packingCost: 0,
@@ -328,11 +341,14 @@ async function computePnlReport({ since, until, mode = "order_date" }) {
   const isCashMode = mode === "settled_date";
 
   // 1. Query Orders in range
+  // Basis tanggal RTS: return_date (dihitung dari returns_rts di step 3)
   const ordersRes = isCashMode
     ? await query(
         `SELECT * FROM orders
-         WHERE (finance_status = 'SETTLED' AND COALESCE(settled_date, order_date) >= $1 AND COALESCE(settled_date, order_date) <= $2)
-            OR (delivery_status = 'RTS' AND order_date >= $1 AND order_date <= $2)`,
+         WHERE finance_status = 'SETTLED'
+           AND actual_net_payout IS NOT NULL
+           AND COALESCE(settled_date, order_date) >= $1
+           AND COALESCE(settled_date, order_date) <= $2`,
         [since, until]
       )
     : await query(
@@ -340,15 +356,20 @@ async function computePnlReport({ since, until, mode = "order_date" }) {
         [since, until]
       );
 
-  // 2. Query Ad Spends in range
+  // 2. Query Ad Spends overlapping range [since, until]
   const adsRes = await query(
-    `SELECT * FROM ad_spends WHERE spend_date >= $1 AND spend_date <= $2`,
+    `SELECT * FROM ad_spends
+     WHERE spend_date <= $2 AND COALESCE(end_date, spend_date) >= $1`,
     [since, until]
   );
 
-  // 3. Query Returns / RTS in range
+  // 3. Query Returns / RTS in range (basis return_date; abaikan order yang sudah batal RTS)
   const rtsRes = await query(
-    `SELECT * FROM returns_rts WHERE return_date >= $1 AND return_date <= $2`,
+    `SELECT r.*
+     FROM returns_rts r
+     LEFT JOIN orders o ON o.id = r.order_id
+     WHERE r.return_date >= $1 AND r.return_date <= $2
+       AND (r.order_id IS NULL OR o.delivery_status = 'RTS')`,
     [since, until]
   );
 
@@ -358,15 +379,25 @@ async function computePnlReport({ since, until, mode = "order_date" }) {
     [since, until]
   );
 
-  // 5. Query Pending Settlements (all outstanding unpaid/unescrowed active orders)
-  const pendingRes = await query(
-    `SELECT channel_code, parent_channel, aggregator, COUNT(*) AS cnt,
-            COALESCE(SUM(estimated_net_payout), 0) AS pending_amount
-     FROM orders
-     WHERE finance_status IN ('ESTIMATED', 'UNVERIFIED_TF')
-       AND delivery_status NOT IN ('RTS', 'CANCELLED')
-     GROUP BY channel_code, parent_channel, aggregator`
-  );
+  // 5. Query Pending Settlements (global & in-period)
+  const [pendingRes, periodPendingRes] = await Promise.all([
+    query(
+      `SELECT channel_code, parent_channel, aggregator, COUNT(*) AS cnt,
+              COALESCE(SUM(estimated_net_payout), 0) AS pending_amount
+       FROM orders
+       WHERE finance_status IN ('ESTIMATED', 'UNVERIFIED_TF')
+         AND delivery_status NOT IN ('RTS', 'CANCELLED')
+       GROUP BY channel_code, parent_channel, aggregator`
+    ),
+    query(
+      `SELECT COUNT(*) AS cnt, COALESCE(SUM(estimated_net_payout), 0) AS pending_amount
+       FROM orders
+       WHERE finance_status IN ('ESTIMATED', 'UNVERIFIED_TF')
+         AND delivery_status NOT IN ('RTS', 'CANCELLED')
+         AND order_date >= $1 AND order_date <= $2`,
+      [since, until]
+    )
+  ]);
 
   const buckets = {
     WA_COD: createEmptyBucket("WA_COD", "WhatsApp (COD)", true),
@@ -380,8 +411,9 @@ async function computePnlReport({ since, until, mode = "order_date" }) {
 
   function addOrderToBucket(b, o) {
     if (o.delivery_status === "CANCELLED") return;
+    if (o.finance_status === "VOID" && o.delivery_status !== "RTS") return;
     if (o.delivery_status === "RTS") {
-      b.rtsCount += 1;
+      // RTS count & loss mengikuti returns_rts.return_date (S3)
       return;
     }
 
@@ -391,6 +423,8 @@ async function computePnlReport({ since, until, mode = "order_date" }) {
     const otherDed = Number(o.other_deductions || 0);
     const estNet = Number(o.estimated_net_payout || 0);
     const isSettled = o.finance_status === "SETTLED" && o.actual_net_payout !== null;
+    if (isCashMode && !isSettled) return;
+
     const netRev = isSettled ? Number(o.actual_net_payout) : estNet;
     const variance = isSettled ? estNet - Number(o.actual_net_payout) : 0; // positive means extra deduction at settlement
 
@@ -400,7 +434,12 @@ async function computePnlReport({ since, until, mode = "order_date" }) {
     const comm = Number(o.cs_commission || 0);
 
     b.ordersCount += 1;
-    if (isSettled) b.settledOrdersCount += 1;
+    if (isSettled) {
+      b.settledOrdersCount += 1;
+    } else {
+      b.estimatedOrdersCount += 1;
+      b.estimatedNetRevenue += estNet;
+    }
     b.totalWeightKg += Number(o.total_weight_kg || 0);
     b.grossOmzet += gross;
     b.shippingCost += ship;
@@ -428,11 +467,38 @@ async function computePnlReport({ since, until, mode = "order_date" }) {
     addOrderToBucket(buckets.TOTAL, o);
   }
 
-  // Ad Spends Attribution
+  // Ad Spends Attribution (S4: pro-rata iklan multi-hari berdasarkan hari irisan [since, until])
+  const toYmdStr = (v) => {
+    if (!v) return null;
+    if (v instanceof Date) {
+      const p = (n) => String(n).padStart(2, "0");
+      return `${v.getFullYear()}-${p(v.getMonth() + 1)}-${p(v.getDate())}`;
+    }
+    return String(v).slice(0, 10);
+  };
+  const diffDaysInclusive = (a, b) => {
+    const [ay, am, ad] = a.split("-").map(Number);
+    const [by, bm, bd] = b.split("-").map(Number);
+    const ms = Date.UTC(by, bm - 1, bd) - Date.UTC(ay, am - 1, ad);
+    return Math.max(1, Math.round(ms / 86400000) + 1);
+  };
+
+  const WA_SUB_CHANNELS = new Set(["WA_COD", "WA_TF"]);
+  const PARENT_CHANNELS = new Set(["WHATSAPP", "SHOPEE", "TIKTOK", "OTHER"]);
   let waAdsTotal = { meta: 0, google: 0, mp: 0, other: 0, total: 0 };
+
   for (const ad of adsRes.rows) {
-    const target = buckets[ad.target_channel] ? ad.target_channel : "OTHER";
-    const amt = Number(ad.total_spend || 0);
+    const rawTarget = String(ad.target_channel || "OTHER").toUpperCase();
+    const target = PARENT_CHANNELS.has(rawTarget) || WA_SUB_CHANNELS.has(rawTarget) ? rawTarget : "OTHER";
+    const sd = toYmdStr(ad.spend_date) || since;
+    const ed = toYmdStr(ad.end_date) || sd;
+    const effStart = sd > since ? sd : since;
+    const effEnd = ed < until ? ed : until;
+    if (effEnd < effStart) continue;
+    const totalDays = diffDaysInclusive(sd, ed >= sd ? ed : sd);
+    const interDays = diffDaysInclusive(effStart, effEnd);
+    const rawTotalSpend = Number(ad.total_spend || 0);
+    const amt = interDays === totalDays ? rawTotalSpend : Math.round((rawTotalSpend * interDays) / totalDays);
     const plat = (ad.platform || "").toUpperCase();
 
     const applyAd = (b, v) => {
@@ -443,26 +509,32 @@ async function computePnlReport({ since, until, mode = "order_date" }) {
       b.adSpend += v;
     };
 
-    applyAd(buckets[target], amt);
     applyAd(buckets.TOTAL, amt);
 
-    if (target === "WHATSAPP") {
-      if (plat === "META") waAdsTotal.meta += amt;
-      else if (plat === "GOOGLE") waAdsTotal.google += amt;
-      else if (plat === "SHOPEE_ADS" || plat === "TIKTOK_ADS") waAdsTotal.mp += amt;
-      else waAdsTotal.other += amt;
-      waAdsTotal.total += amt;
+    if (WA_SUB_CHANNELS.has(target)) {
+      applyAd(buckets[target], amt);
+      applyAd(buckets.WHATSAPP, amt);
+    } else {
+      applyAd(buckets[target], amt);
+      if (target === "WHATSAPP") {
+        if (plat === "META") waAdsTotal.meta += amt;
+        else if (plat === "GOOGLE") waAdsTotal.google += amt;
+        else if (plat === "SHOPEE_ADS" || plat === "TIKTOK_ADS") waAdsTotal.mp += amt;
+        else waAdsTotal.other += amt;
+        waAdsTotal.total += amt;
+      }
     }
   }
 
-  // Proportionally split WhatsApp LPWA/CTWA Ad Spend between WA_COD and WA_TF by Gross Omzet (or 50/50 if 0 omzet)
+  // Proportionally split WhatsApp LPWA/CTWA Ad Spend between WA_COD and WA_TF by Gross Omzet (or orders / 50-50 if 0 omzet)
   const waTotalGross = buckets.WA_COD.grossOmzet + buckets.WA_TF.grossOmzet;
+  const waTotalOrders = buckets.WA_COD.ordersCount + buckets.WA_TF.ordersCount;
   const codRatio =
     waTotalGross > 0
       ? buckets.WA_COD.grossOmzet / waTotalGross
-      : buckets.WA_TF.ordersCount > 0 && buckets.WA_COD.ordersCount === 0
-        ? 0
-        : 1;
+      : waTotalOrders > 0
+        ? buckets.WA_COD.ordersCount / waTotalOrders
+        : 0.5;
   const tfRatio = 1 - codRatio;
 
   ["meta", "google", "mp", "other"].forEach((k) => {
@@ -489,36 +561,40 @@ async function computePnlReport({ since, until, mode = "order_date" }) {
     buckets.WA_TF.adSpendMarketplace +
     buckets.WA_TF.adSpendOther;
 
-  // Returns / RTS Real Losses
+  // Returns / RTS Real Losses & Counts (basis return_date)
   for (const r of rtsRes.rows) {
     const loss = Number(r.total_real_loss || 0);
     const ch = r.channel_code;
     const parent = buckets[r.parent_channel] ? r.parent_channel : "OTHER";
 
-    if (ch === "WA_COD") buckets.WA_COD.rtsLoss += loss;
-    else if (ch === "WA_TF") buckets.WA_TF.rtsLoss += loss;
+    if (ch === "WA_COD") {
+      buckets.WA_COD.rtsLoss += loss;
+      buckets.WA_COD.rtsCount += 1;
+    } else if (ch === "WA_TF") {
+      buckets.WA_TF.rtsLoss += loss;
+      buckets.WA_TF.rtsCount += 1;
+    }
 
     buckets[parent].rtsLoss += loss;
+    buckets[parent].rtsCount += 1;
     buckets.TOTAL.rtsLoss += loss;
-
-    // If order wasn't already counted in orders rtsCount, ensure RTS visibility
-    if (!r.order_id) {
-      if (ch === "WA_COD") buckets.WA_COD.rtsCount += 1;
-      else if (ch === "WA_TF") buckets.WA_TF.rtsCount += 1;
-      buckets[parent].rtsCount += 1;
-      buckets.TOTAL.rtsCount += 1;
-    }
+    buckets.TOTAL.rtsCount += 1;
   }
 
   // OPEX Expenses (General vs Channel-Specific)
   let generalOpex = 0;
   const opexByCategory = {};
+  const generalOpexByCategory = {};
   for (const ex of opexRes.rows) {
     const amt = Number(ex.amount || 0);
-    const alloc = (ex.allocated_channel || "GENERAL").toUpperCase();
+    const alloc = String(ex.allocated_channel || "GENERAL").toUpperCase();
     opexByCategory[ex.category] = (opexByCategory[ex.category] || 0) + amt;
 
-    if (alloc !== "GENERAL" && buckets[alloc]) {
+    if (WA_SUB_CHANNELS.has(alloc)) {
+      buckets[alloc].allocatedOpex += amt;
+      buckets.WHATSAPP.allocatedOpex += amt;
+      buckets.TOTAL.allocatedOpex += amt;
+    } else if (PARENT_CHANNELS.has(alloc)) {
       buckets[alloc].allocatedOpex += amt;
       buckets.TOTAL.allocatedOpex += amt;
       if (alloc === "WHATSAPP") {
@@ -528,6 +604,7 @@ async function computePnlReport({ since, until, mode = "order_date" }) {
       }
     } else {
       generalOpex += amt;
+      generalOpexByCategory[ex.category] = (generalOpexByCategory[ex.category] || 0) + amt;
     }
   }
 
@@ -558,6 +635,8 @@ async function computePnlReport({ since, until, mode = "order_date" }) {
   const pendingSettlements = {
     totalAmount: 0,
     totalOrders: 0,
+    periodAmount: Number(periodPendingRes.rows[0]?.pending_amount || 0),
+    periodOrders: Number(periodPendingRes.rows[0]?.cnt || 0),
     byGroup: {
       shopeeEscrow: { label: "Shopee (Escrow Belum Cair)", count: 0, amount: 0 },
       tiktokEscrow: { label: "TikTok Shop (Escrow Belum Cair)", count: 0, amount: 0 },
@@ -607,6 +686,7 @@ async function computePnlReport({ since, until, mode = "order_date" }) {
     buckets,
     generalOpex,
     opexByCategory,
+    generalOpexByCategory,
     bottomLineNetProfit,
     bottomLineMarginPct,
     pendingSettlements
@@ -651,13 +731,13 @@ async function computePnlWithComparisonAndTargets({ since, until, mode = "order_
   // Month-to-date window based on `until` month
   const mtdSince = `${uy}-${String(um).padStart(2, "0")}-01`;
   const mtdUntil = `${uy}-${String(um).padStart(2, "0")}-${String(lastDayOfUntilMonth).padStart(2, "0")}`;
-  const isSameAsMtd = since === mtdSince && until === mtdUntil;
+  const isSameAsMtd = since === mtdSince && until === mtdUntil && mode === "order_date";
 
   const [current, previous, settings, mtdReport] = await Promise.all([
     computePnlReport({ since, until, mode }),
     computePnlReport({ since: prevSince, until: prevUntil, mode }),
     getSettingsMap(),
-    isSameAsMtd ? Promise.resolve(null) : computePnlReport({ since: mtdSince, until: mtdUntil, mode })
+    isSameAsMtd ? Promise.resolve(null) : computePnlReport({ since: mtdSince, until: mtdUntil, mode: "order_date" })
   ]);
 
   const mtd = mtdReport || current;
@@ -698,6 +778,7 @@ async function computePnlWithComparisonAndTargets({ since, until, mode = "order_
 
   const monthlyTargetProgress = {
     monthLabel: `${monthNames[um - 1] || ""} ${uy}`,
+    basisMode: "order_date",
     mtdSince,
     mtdUntil,
     daysPassed,

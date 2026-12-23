@@ -1,6 +1,6 @@
 const crypto = require("crypto");
 const XLSX = require("xlsx");
-const { query } = require("../db/pool");
+const { query, todayWib } = require("../db/pool");
 const { calculateOrderFinancials, getSettingsMap, getActiveSkus } = require("./profitService");
 const { getEffectiveSkusForDate } = require("./ingredientHppService");
 const { createRecord, updateRecord, deleteRecord } = require("./crud");
@@ -34,7 +34,7 @@ function genExternalId(channel) {
 
 async function buildOrderRow(input, existing = null) {
   const merged = { ...(existing || {}), ...input };
-  const effectiveOrderDate = merged.order_date || new Date().toISOString().split("T")[0];
+  const effectiveOrderDate = merged.order_date || todayWib();
   const [baseSkus, settings] = await Promise.all([getActiveSkus(), getSettingsMap()]);
   const skus = await getEffectiveSkusForDate(effectiveOrderDate, baseSkus);
   if (!Array.isArray(merged.items) && existing?.items_json) {
@@ -45,6 +45,15 @@ async function buildOrderRow(input, existing = null) {
   //  so editing any unrelated cell like "Pelanggan" reverted those columns to rule defaults.)
   const changedInEdit = (...fields) =>
     fields.some((f) => input[f] !== undefined && String(input[f]) !== String(existing?.[f] ?? ""));
+  if (existing && input.channel_code === undefined && merged.parent_channel === "WHATSAPP" && changedInEdit("payment_method")) {
+    delete merged.channel_code;
+    if (input.finance_status === undefined && existing.finance_status !== "SETTLED" && existing.finance_status !== "VOID") {
+      delete merged.finance_status;
+    }
+  }
+  if (existing && changedInEdit("channel_code") && input.parent_channel === undefined) {
+    delete merged.parent_channel;
+  }
   const feeRuleChanged = changedInEdit("gross_amount", "payment_method", "aggregator", "channel_code");
   const estRuleChanged = feeRuleChanged || changedInEdit("shipping_cost", "other_deductions");
   if (existing && input.platform_or_cod_fee === undefined && feeRuleChanged) delete merged.platform_or_cod_fee;
@@ -57,14 +66,14 @@ async function buildOrderRow(input, existing = null) {
   const isVoidState = (s) => s === "RTS" || s === "CANCELLED";
   const voidTransition = changedInEdit("delivery_status") && (isVoidState(newDeliv) !== isVoidState(prevDeliv));
   if (existing && input.finance_status === undefined && voidTransition) delete merged.finance_status;
-  if (existing && input.cs_commission === undefined && voidTransition) delete merged.cs_commission;
+  if (existing && input.cs_commission === undefined && changedInEdit("delivery_status")) delete merged.cs_commission;
 
   const fin = calculateOrderFinancials(merged, skus, settings);
   const row = {
     external_order_id: merged.external_order_id || genExternalId(fin.channel_code),
     channel_code: fin.channel_code,
     parent_channel: fin.parent_channel,
-    order_date: merged.order_date || new Date().toISOString().split("T")[0],
+    order_date: merged.order_date || todayWib(),
     source_order_date: merged.source_order_date || null,
     customer_name: merged.customer_name || "Pembeli",
     customer_wa: normalizeWa(merged.customer_wa),
@@ -88,7 +97,7 @@ async function buildOrderRow(input, existing = null) {
     cs_commission: fin.cs_commission,
     delivery_status: fin.delivery_status,
     finance_status: fin.finance_status,
-    settled_date: merged.settled_date || (fin.finance_status === "SETTLED" ? new Date().toISOString().split("T")[0] : null),
+    settled_date: merged.settled_date || (fin.finance_status === "SETTLED" ? todayWib() : null),
     settlement_ref: merged.settlement_ref || null,
     admin_code: merged.admin_code || null,
     notes: merged.notes || null
@@ -123,6 +132,9 @@ async function updateOrder(id, input, actor, actionType = "UPDATE", summary) {
   if (!existing) throw Object.assign(new Error("Pesanan tidak ditemukan."), { status: 404 });
   const row = await buildOrderRow(input, existing);
   const saved = await updateRecord("orders", id, row, actor, summary, actionType);
+  if (existing.delivery_status === "RTS" && saved.delivery_status !== "RTS") {
+    await query("DELETE FROM returns_rts WHERE order_id = $1", [id]);
+  }
   if (Array.isArray(input.items)) await replaceOrderItems(id, row.items_json);
   return saved;
 }
@@ -137,10 +149,12 @@ function parseMoney(v) {
   if (typeof v === "number") return v;
   let s = String(v).trim();
   const neg = s.startsWith("-") || s.startsWith("(");
-  s = s.replace(/,\d{1,2}$/, "");
-  const digits = s.replace(/[^0-9]/g, "");
-  if (!digits) return null;
-  return neg ? -parseInt(digits, 10) : parseInt(digits, 10);
+  s = s.replace(/[^\d.,\-()]/g, "");
+  const m = s.match(/^(.*?)[.,](\d{1,2})$/);
+  const intPart = (m ? m[1] : s).replace(/[^0-9]/g, "");
+  if (!intPart) return null;
+  const val = Number(`${intPart}${m ? "." + m[2] : ""}`);
+  return neg ? -val : val;
 }
 
 function readSheetRows(buffer) {
@@ -159,7 +173,7 @@ function findKey(row, patterns) {
 }
 
 const ID_PATTERNS = [/no\.? ?pesanan/, /id pesanan/, /id pemesanan/, /order id/, /order_id/, /external_order_id/, /no\.? ?resi/, /resi/, /tracking/];
-const PAYOUT_PATTERNS = [/penghasilan akhir/, /total penghasilan/, /settlement amount/, /total settlement/, /dana cair/, /jumlah cair/, /pencairan/, /payout/, /net amount/, /actual_net_payout/, /amount/];
+const PAYOUT_PATTERNS = [/penghasilan akhir/, /total penghasilan/, /settlement amount/, /total settlement/, /dana cair/, /jumlah cair/, /pencairan/, /payout/, /net amount/, /actual_net_payout/];
 const STATUS_PATTERNS = [/status/];
 
 // Terima rows sebagai array, string JSON (multipart), atau objek berindeks.
@@ -260,7 +274,7 @@ async function importMarketplaceRows(rows, { marketplace, actor, dryRun }) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(fileOrderDate)) fileOrderDate = "";
     // Order hari ini: batch upload dianggap masuk hari ini untuk Live & Rekap Produksi,
     // sedangkan tanggal asli dari file tetap disimpan di kolom source_order_date.
-    const orderDate = new Date().toISOString().split("T")[0];
+    const orderDate = todayWib();
 
     let mp = marketplace;
     if (!mp || mp === "auto") mp = /^\d{15,20}$/.test(extId) ? "Tiktok Shop" : "Shopee";
@@ -321,8 +335,8 @@ async function importMarketplaceRows(rows, { marketplace, actor, dryRun }) {
 }
 
 async function reconcileSettlementRows(rows, { actor, dryRun, settledDate, sourceLabel }) {
-  const today = settledDate || new Date().toISOString().split("T")[0];
-  const out = { matched: 0, settled: 0, markedRts: 0, unmatched: [], variances: [], preview: [] };
+  const today = settledDate || todayWib();
+  const out = { matched: 0, settled: 0, markedRts: 0, skippedDuplicate: 0, conflicts: [], unmatched: [], variances: [], preview: [] };
   for (const r of rows) {
     const idKey = findKey(r, ID_PATTERNS);
     const key = idKey ? String(r[idKey]).trim() : "";
@@ -346,6 +360,11 @@ async function reconcileSettlementRows(rows, { actor, dryRun, settledDate, sourc
     if (payout !== null && Math.abs(variance) > Math.max(1000, est * 0.02)) out.variances.push(entry);
     if (dryRun) continue;
 
+    if (!isRts && (["RTS", "CANCELLED"].includes(order.delivery_status) || order.finance_status === "VOID")) {
+      out.conflicts.push({ ...entry, reason: `Order sudah berstatus ${order.delivery_status}/${order.finance_status}` });
+      continue;
+    }
+
     if (isRts) {
       await updateOrder(order.id, { delivery_status: "RTS", finance_status: "VOID", actual_net_payout: payout !== null && payout < 0 ? payout : null, settlement_ref: sourceLabel },
         actor, "SETTLE", `Rekonsiliasi ${sourceLabel || "settlement"}: ${order.external_order_id} ditandai RTS`);
@@ -367,7 +386,15 @@ async function reconcileSettlementRows(rows, { actor, dryRun, settledDate, sourc
       }
       out.markedRts++;
     } else if (payout !== null) {
-      await updateOrder(order.id, { actual_net_payout: payout, finance_status: "SETTLED", delivery_status: "DELIVERED", settled_date: today, settlement_ref: sourceLabel },
+      const alreadySettledSamePayout =
+        order.finance_status === "SETTLED" &&
+        order.actual_net_payout !== null &&
+        Math.abs(Number(order.actual_net_payout) - payout) < 0.01;
+      if (alreadySettledSamePayout) {
+        out.skippedDuplicate++;
+        continue;
+      }
+      await updateOrder(order.id, { actual_net_payout: payout, finance_status: "SETTLED", delivery_status: "DELIVERED", settled_date: order.settled_date || today, settlement_ref: sourceLabel },
         actor, "SETTLE", `Settlement ${order.external_order_id}: cair Rp${payout.toLocaleString("id-ID")} (selisih ${variance.toLocaleString("id-ID")})`);
       out.settled++;
     }

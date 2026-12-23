@@ -2,7 +2,7 @@ const express = require("express");
 const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 const multer = require("multer");
-const { query, getDbStatus, reconfigurePostgres, upsertEnvValues } = require("../db/pool");
+const { query, getDbStatus, reconfigurePostgres, upsertEnvValues, todayWib } = require("../db/pool");
 const { migrateAndSeed } = require("../db/migrate");
 const { signSession, requireAuth, requirePermission, hasPermission, ROLE_PERMISSIONS, ALL_PERMISSIONS, resolveUserPermissions, sanitizePermissionsList } = require("../middleware/auth");
 const { computePnlReport, computePnlWithComparisonAndTargets, getSettingsMap, getActiveSkus, calculateOrderFinancials } = require("../services/profitService");
@@ -52,10 +52,25 @@ const wrap = (fn) => (req, res) =>
     res.status(err.status || 500).json({ error: err.message || "Terjadi kesalahan server." });
   });
 
-const today = () => new Date().toISOString().split("T")[0];
+const today = todayWib;
 function dateRange(req) {
   const since = req.query.since || today();
   const until = req.query.until || today();
+  const ymdRe = /^\d{4}-\d{2}-\d{2}$/;
+  if (!ymdRe.test(since) || !ymdRe.test(until)) {
+    throw Object.assign(new Error("Format tanggal harus YYYY-MM-DD."), { status: 400 });
+  }
+  const [sy, sm, sd] = since.split("-").map(Number);
+  const [uy, um, ud] = until.split("-").map(Number);
+  const sDt = new Date(Date.UTC(sy, sm - 1, sd));
+  const uDt = new Date(Date.UTC(uy, um - 1, ud));
+  if (sDt.getUTCFullYear() !== sy || sDt.getUTCMonth() + 1 !== sm || sDt.getUTCDate() !== sd ||
+      uDt.getUTCFullYear() !== uy || uDt.getUTCMonth() + 1 !== um || uDt.getUTCDate() !== ud) {
+    throw Object.assign(new Error("Tanggal tidak valid."), { status: 400 });
+  }
+  if (since > until) {
+    throw Object.assign(new Error("Tanggal awal (since) tidak boleh lebih besar dari tanggal akhir (until)."), { status: 400 });
+  }
   return { since, until };
 }
 
@@ -298,6 +313,10 @@ router.post("/orders/:id/verify-transfer", requirePermission("finance"), wrap(as
 router.post("/orders/:id/mark-rts", requirePermission("orders"), wrap(async (req, res) => {
   const o = (await query("SELECT * FROM orders WHERE id = $1", [req.params.id])).rows[0];
   if (!o) return res.status(404).json({ error: "Pesanan tidak ditemukan." });
+  const existingRts = await query("SELECT id FROM returns_rts WHERE order_id = $1", [o.id]);
+  if (existingRts.rows.length > 0) {
+    return res.status(409).json({ error: "Data RTS untuk pesanan ini sudah tercatat." });
+  }
   const b = req.body || {};
   const saved = await orderSvc.updateOrder(o.id, { delivery_status: "RTS", finance_status: "VOID" }, req.user, "UPDATE", `Tandai RTS ${o.external_order_id}`);
   const outbound = b.outbound_shipping_loss !== undefined ? Number(b.outbound_shipping_loss) : Number(o.shipping_cost || 0);
@@ -334,20 +353,26 @@ router.post("/finance/reconcile-settlement", requirePermission("finance"), uploa
 }));
 
 // ============ GENERIC CRUD: AD SPENDS / RTS / OPEX / SKU ============
+const VALID_AD_TARGETS = new Set(["WHATSAPP", "WA_COD", "WA_TF", "SHOPEE", "TIKTOK", "OTHER"]);
+const VALID_OPEX_CHANNELS = new Set(["GENERAL", "WHATSAPP", "WA_COD", "WA_TF", "SHOPEE", "TIKTOK", "OTHER"]);
+
 async function computeAdSpendRow(body) {
   const settings = await getSettingsMap();
   const attr = settings.ad_tax_and_attribution || {};
   const plat = String(body.platform || "OTHER").toUpperCase();
-  let target = body.target_channel;
+  let target = body.target_channel ? String(body.target_channel).toUpperCase() : "OTHER";
   if (plat === "SHOPEE_ADS") target = "SHOPEE";
   if (plat === "TIKTOK_ADS") target = "TIKTOK";
+  if (!VALID_AD_TARGETS.has(target)) {
+    throw Object.assign(new Error(`Channel tujuan iklan '${target}' tidak valid.`), { status: 400 });
+  }
   const defaultTax = plat === "META" ? attr.meta_ppn_pct : plat === "GOOGLE" ? attr.google_ppn_pct : plat === "SHOPEE_ADS" ? attr.shopee_ads_ppn_pct : plat === "TIKTOK_ADS" ? attr.tiktok_ads_ppn_pct : 0;
   const taxPct = body.tax_pct !== undefined && body.tax_pct !== "" ? Number(body.tax_pct) : Number(defaultTax || 0);
   const raw = Number(body.raw_spend || 0);
   const tax = Math.round((raw * taxPct) / 100);
   return {
     spend_date: body.spend_date || today(), end_date: body.end_date || body.spend_date || today(), platform: plat,
-    target_channel: target || "OTHER", placement_detail: body.placement_detail || null, ad_account_id: body.ad_account_id || "",
+    target_channel: target, placement_detail: body.placement_detail || null, ad_account_id: body.ad_account_id || "",
     campaign_id: body.campaign_id || "", campaign_name: body.campaign_name || "", raw_spend: raw, tax_pct: taxPct,
     tax_ppn_amount: tax, total_spend: raw + tax, source_type: body.source_type || "MANUAL", notes: body.notes || null
   };
@@ -355,12 +380,18 @@ async function computeAdSpendRow(body) {
 
 async function guardMetaDouble(row, excludeId) {
   if (row.platform !== "META" || row.source_type === "BANK_ADJUSTMENT") return;
+  if (excludeId && Number(row.raw_spend || 0) === 0) return;
   const r = await query(
-    "SELECT COUNT(*) AS cnt FROM ad_spends WHERE platform = 'META' AND source_type = 'API_AUTO' AND spend_date >= $1 AND spend_date <= $2 AND target_channel = $3 AND id <> $4",
-    [row.spend_date, row.end_date, row.target_channel, excludeId || "00000000-0000-0000-0000-000000000000"]
+    `SELECT COUNT(*) AS cnt FROM ad_spends
+     WHERE platform = 'META'
+       AND source_type = 'API_AUTO'
+       AND spend_date <= $2
+       AND COALESCE(end_date, spend_date) >= $1
+       AND id <> $3`,
+    [row.spend_date, row.end_date, excludeId || "00000000-0000-0000-0000-000000000000"]
   );
   if (Number(r.rows[0].cnt) > 0) {
-    throw Object.assign(new Error("Biaya Meta untuk tanggal & channel ini sudah tersinkron otomatis dari API. Gunakan tipe 'Penyesuaian Tagihan Bank' agar tidak terhitung ganda."), { status: 409 });
+    throw Object.assign(new Error("Biaya Meta untuk tanggal ini sudah tersinkron otomatis dari API. Gunakan tipe 'Penyesuaian Tagihan Bank' agar tidak terhitung ganda."), { status: 409 });
   }
 }
 
@@ -435,7 +466,10 @@ router.post("/returns", requirePermission("orders"), wrap(async (req, res) => {
   res.status(201).json({ row: await createRecord("returns_rts", row, req.user, `Tambah RTS ${row.customer_name || ""} kerugian Rp${row.total_real_loss.toLocaleString("id-ID")}`) });
 }));
 router.put("/returns/:id", requirePermission("finance", "orders"), wrap(async (req, res) => {
-  res.json({ row: await updateRecord("returns_rts", req.params.id, computeRtsRow(req.body || {}), req.user) });
+  const existing = (await query("SELECT * FROM returns_rts WHERE id = $1", [req.params.id])).rows[0];
+  if (!existing) return res.status(404).json({ error: "Data RTS tidak ditemukan." });
+  const merged = { ...existing, ...(req.body || {}) };
+  res.json({ row: await updateRecord("returns_rts", req.params.id, computeRtsRow(merged), req.user) });
 }));
 router.delete("/returns/:id", requirePermission("finance"), wrap(async (req, res) => {
   await deleteRecord("returns_rts", req.params.id, req.user);
@@ -451,13 +485,22 @@ router.post("/opex", requirePermission("finance"), wrap(async (req, res) => {
   const row = pickColumns(req.body || {}, OPEX_COLS);
   row.expense_date = row.expense_date || today();
   row.amount = Number(row.amount || 0);
-  row.allocated_channel = row.allocated_channel || "GENERAL";
+  row.allocated_channel = String(row.allocated_channel || "GENERAL").toUpperCase();
+  if (!VALID_OPEX_CHANNELS.has(row.allocated_channel)) {
+    return res.status(400).json({ error: `Alokasi channel OPEX '${row.allocated_channel}' tidak valid.` });
+  }
   row.admin_code = req.user.username;
   res.status(201).json({ row: await createRecord("opex_expenses", row, req.user, `Tambah OPEX ${row.category} Rp${row.amount.toLocaleString("id-ID")}`) });
 }));
 router.put("/opex/:id", requirePermission("finance"), wrap(async (req, res) => {
   const row = pickColumns(req.body || {}, OPEX_COLS);
   if (row.amount !== undefined) row.amount = Number(row.amount || 0);
+  if (row.allocated_channel !== undefined) {
+    row.allocated_channel = String(row.allocated_channel || "GENERAL").toUpperCase();
+    if (!VALID_OPEX_CHANNELS.has(row.allocated_channel)) {
+      return res.status(400).json({ error: `Alokasi channel OPEX '${row.allocated_channel}' tidak valid.` });
+    }
+  }
   res.json({ row: await updateRecord("opex_expenses", req.params.id, row, req.user) });
 }));
 router.delete("/opex/:id", requirePermission("finance"), wrap(async (req, res) => {

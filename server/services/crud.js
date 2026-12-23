@@ -22,7 +22,10 @@ function pickColumns(data, allowed) {
 }
 
 function serializeParam(v) {
-  if (v instanceof Date) return v.toISOString().split("T")[0];
+  if (v instanceof Date) {
+    const p = (n) => String(n).padStart(2, "0");
+    return `${v.getFullYear()}-${p(v.getMonth() + 1)}-${p(v.getDate())}`;
+  }
   if (v !== null && typeof v === "object") return JSON.stringify(v);
   return v;
 }
@@ -82,4 +85,4 @@ async function deleteRecord(table, id, actor, summary) {
   return before;
 }
 
-module.exports = { createRecord, updateRecord, deleteRecord, pickColumns, ENTITY_CONFIG };
+module.exports = { createRecord, updateRecord, deleteRecord, pickColumns, serializeParam, ENTITY_CONFIG };

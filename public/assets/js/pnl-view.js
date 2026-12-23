@@ -9,6 +9,13 @@
   let tableDetail = localStorage.getItem("oda_pnl_detail_v2") === "compact" ? "compact" : "full";
   let chartType = localStorage.getItem("oda_pnl_chart") || "grouped";
   let chart = null;
+  let lastChartCols = null;
+
+  ODA.onThemeChange = () => {
+    if (ODA.state.view === "pnl" && lastChartCols && document.getElementById("pnlChart")) {
+      drawChart(lastChartCols);
+    }
+  };
 
   function renderTrend(deltaPct, suffix = "", invertGood = false) {
     if (deltaPct === null || deltaPct === undefined || Number.isNaN(Number(deltaPct))) {
@@ -59,8 +66,10 @@
     });
   }
 
-  ODA.views.pnl = async function (root) {
+  ODA.views.pnl = async function (root, stale = () => false) {
+    if (chart) { chart.destroy(); chart = null; }
     const data = await api(`/pnl/summary?${rangeQS()}&mode=${mode}`);
+    if (stale()) return;
     const T = data.buckets.TOTAL;
     const cols = data.channels;
     const ps = data.pendingSettlements;
@@ -110,7 +119,7 @@
               ${cmp ? renderTrend(cmp.deltaNetProfitPct, cmp.label) : ""}
             </div>
             <div class="hint" style="font-size:12.5px">
-              Margin bersih <b data-count-pct="${Number(data.bottomLineMarginPct || 0).toFixed(2)}">${pct(data.bottomLineMarginPct)}</b> dari omzet · <b>${T.ordersCount}</b> order berhasil · Real Net ROAS <b>${T.netRoas ? T.netRoas.toFixed(2) + "x" : "—"}</b>
+              Margin bersih <b data-count-pct="${Number(data.bottomLineMarginPct || 0).toFixed(2)}">${pct(data.bottomLineMarginPct)}</b> dari omzet · <b>${T.ordersCount}</b> order aktif (${T.settledOrdersCount} cair · ${T.estimatedOrdersCount ?? Math.max(0, T.ordersCount - T.settledOrdersCount)} estimasi) · Real Net ROAS <b>${T.netRoas !== null && T.netRoas !== undefined ? T.netRoas.toFixed(2) + "x" : "—"}</b>
               ${cmp ? ` · Periode lalu (${esc(cmp.prevSince)} s/d ${esc(cmp.prevUntil)}): <b>${rp(cmp.prevNetProfit)}</b>` : ""}
             </div>
           </div>
@@ -148,7 +157,7 @@
           <div class="flow-step final-step">
             <div class="flow-num"><i>4</i> Profit Bersih Akhir</div>
             <div class="flow-val ${signClass(data.bottomLineNetProfit)}" data-count-rp="${Math.round(data.bottomLineNetProfit)}">${rp(data.bottomLineNetProfit)}</div>
-            <div class="flow-deduct">Potong Iklan (${rp(T.adSpend)}), RTS (${rp(T.rtsLoss)}), Komisi &amp; OPEX (${rp(data.generalOpex + T.commission)})</div>
+            <div class="flow-deduct">Potong Iklan (${rp(T.adSpend)}), RTS (${rp(T.rtsLoss)}), Komisi &amp; OPEX (${rp(data.generalOpex + T.commission + T.allocatedOpex)})</div>
             <div class="flow-bar"><span style="width:${netProfShare.toFixed(1)}%;background:${isProfitable ? "var(--teal)" : "var(--coral)"}"></span></div>
           </div>
         </div>
@@ -157,7 +166,7 @@
       ${mt ? `<!-- 2A. TARGET BULANAN & PROYEKSI AKHIR BULAN -->
       <div class="section card target-panel pnl-stagger pnl-d2">
         <div class="section-title" style="margin-top:0;margin-bottom:4px">
-          <span>🎯 Target Bulanan — ${esc(mt.monthLabel)} <span class="hint" style="font-weight:500">(Hari ke-${mt.daysPassed} dari ${mt.daysInMonth})</span></span>
+          <span>🎯 Target Bulanan — ${esc(mt.monthLabel)} <span class="hint" style="font-weight:500">(Akumulasi ${esc(mt.mtdSince)} s/d ${esc(mt.mtdUntil)} · Hari ke-${mt.daysPassed} dari ${mt.daysInMonth} · Basis Performa Order)</span></span>
           ${can("settings") ? `<button type="button" class="link-chip" id="btnEditTargets">✏️ Atur Target</button>` : ""}
         </div>
         <div class="target-grid">
@@ -187,7 +196,7 @@
         <div class="card kpi">
           <div class="kpi-label">📢 Total Biaya Iklan (inc. PPN)</div>
           <div class="kpi-value gold" data-count-rp="${Math.round(T.adSpend)}">${rp(T.adSpend)}</div>
-          <div class="kpi-sub">Meta ${rp(T.adSpendMeta)} · Google ${rp(T.adSpendGoogle)} · MP ${rp(T.adSpendMarketplace)} ${cmp ? renderTrend(cmp.deltaAdsPct, "", true) : ""}</div>
+          <div class="kpi-sub">Meta ${rp(T.adSpendMeta)} · Google ${rp(T.adSpendGoogle)} · MP ${rp(T.adSpendMarketplace)}${T.adSpendOther > 0 ? ` · Lainnya ${rp(T.adSpendOther)}` : ""} ${cmp ? renderTrend(cmp.deltaAdsPct, "", true) : ""}</div>
         </div>
         <div class="card kpi">
           <div class="kpi-label">📦 Kerugian Riil RTS</div>
@@ -197,12 +206,12 @@
         <div class="card kpi">
           <div class="kpi-label">🧾 OPEX &amp; Komisi CS</div>
           <div class="kpi-value neg" data-count-rp="${Math.round(data.generalOpex + T.commission + T.allocatedOpex)}">${rp(data.generalOpex + T.commission + T.allocatedOpex)}</div>
-          <div class="kpi-sub">OPEX Umum ${rp(data.generalOpex)} · Komisi ${rp(T.commission)}</div>
+          <div class="kpi-sub">OPEX Umum ${rp(data.generalOpex)} · OPEX Channel ${rp(T.allocatedOpex)} · Komisi ${rp(T.commission)}</div>
         </div>
         <div class="card kpi">
-          <div class="kpi-label">⏳ Piutang Belum Cair</div>
+          <div class="kpi-label">⏳ Piutang Belum Cair (Total)</div>
           <div class="kpi-value" style="color:var(--blue)" data-count-rp="${Math.round(ps.totalAmount)}">${rp(ps.totalAmount)}</div>
-          <div class="kpi-sub">${ps.totalOrders} pesanan menunggu settlement</div>
+          <div class="kpi-sub">${ps.totalOrders} pesanan total · Periode ini: ${ps.periodOrders ?? 0} (${rp(ps.periodAmount ?? 0)})</div>
         </div>
       </div>
 
@@ -250,7 +259,7 @@
             ${can("finance") ? `<button type="button" class="link-chip" id="btnGoOpex">+ Kelola OPEX →</button>` : ""}
           </div>
           <div class="mini-list">
-            ${Object.entries(data.opexByCategory).map(([k, v]) => `<div class="mini-row"><span>${esc(k)}</span><b class="neg">-${rp(v)}</b></div>`).join("") || `<div class="hint">Belum ada catatan OPEX pada periode ini.</div>`}
+            ${Object.entries(data.generalOpexByCategory || data.opexByCategory).map(([k, v]) => `<div class="mini-row"><span>${esc(k)}</span><b class="neg">-${rp(v)}</b></div>`).join("") || `<div class="hint">Belum ada catatan OPEX umum pada periode ini.</div>`}
           </div>
         </div>
       </div>
@@ -298,6 +307,7 @@
     });
 
     const chartCols = cols.filter((c) => ["WA_COD", "WA_TF", "SHOPEE", "TIKTOK", "OTHER"].includes(c.key));
+    lastChartCols = chartCols;
     $$("[data-chart]", root).forEach((b) => b.onclick = () => {
       chartType = b.dataset.chart;
       localStorage.setItem("oda_pnl_chart", chartType);
@@ -368,6 +378,7 @@
     let statusHint = "Belum ada transaksi";
     if (b.ordersCount > 0 || b.adSpend > 0 || b.rtsLoss > 0) {
       if (b.channelNetProfit > 0) statusHint = `🟢 Untung (${pct(b.netMarginPct)} dari omzet)`;
+      else if (b.channelNetProfit === 0) statusHint = "⚪ Impas (0%)";
       else statusHint = "🔴 Rugi — cek potongan, iklan, atau RTS";
     }
 
@@ -394,7 +405,7 @@
           <div class="ch-comp-bar">
             <span style="width:${deductPct.toFixed(1)}%;background:#64748B" title="Ongkir & Fee: ${rp(b.totalDeductions)}"></span>
             <span style="width:${hppPct.toFixed(1)}%;background:var(--gold)" title="HPP & Packing: ${rp(b.totalHppAndPacking)}"></span>
-            <span style="width:${adRtsPct.toFixed(1)}%;background:var(--coral)" title="Iklan, RTS & Komisi: ${rp(b.adSpend + b.rtsLoss + b.commission)}"></span>
+            <span style="width:${adRtsPct.toFixed(1)}%;background:var(--coral)" title="Iklan, RTS, Komisi & OPEX: ${rp(b.adSpend + b.rtsLoss + b.commission + b.allocatedOpex)}"></span>
             <span style="width:${profPct.toFixed(1)}%;background:var(--teal)" title="Profit Bersih: ${rp(Math.max(0, b.channelNetProfit))}"></span>
           </div>
           <div class="ch-comp-legend">
@@ -414,7 +425,7 @@
       </div>
 
       <div class="ch-foot">
-        <span class="hint">ROAS: <b>${b.netRoas ? b.netRoas.toFixed(2) + "x" : "—"}</b></span>
+        <span class="hint">ROAS: <b>${b.netRoas !== null && b.netRoas !== undefined ? b.netRoas.toFixed(2) + "x" : "—"}</b></span>
         <div style="display:flex;gap:6px">
           <button type="button" class="link-chip" data-ch-detail="${chKey}">🔍 Rincian</button>
           <button type="button" class="link-chip" data-ch-orders="${chKey}">📋 Order ↗</button>
@@ -459,7 +470,7 @@
     const sub = (v) => (v === 0 ? "Rp0" : "-" + rp(v).replace("-", ""));
 
     return [
-      row("Order berhasil", (c) => c.ordersCount, { fmt: intFmt }),
+      row("Order aktif (Cair + Estimasi)", (c) => c.ordersCount, { fmt: intFmt }),
       row("Order RTS / Retur", (c) => c.rtsCount, { indent: true, fmt: intFmt, detail: true }),
       row("RTS rate", (c) => c.rtsRatePct, { indent: true, fmt: pct, detail: true }),
       row("Omzet kotor (GMV, inc. ongkir pembeli)", (c) => c.grossOmzet),
@@ -483,7 +494,7 @@
       row("(−) Komisi CS / Affiliate & OPEX Channel", (c) => c.commission + c.allocatedOpex, { indent: true, fmt: sub }),
       row("= PROFIT BERSIH CHANNEL", (c) => c.channelNetProfit, { cls: "final" }),
       row("Net margin (dari omzet)", (c) => c.netMarginPct, { indent: true, fmt: pct }),
-      row("Real Net ROAS (Net Revenue ÷ Iklan)", (c) => c.netRoas, { indent: true, fmt: (v) => (v ? v.toFixed(2) + "x" : "—"), detail: true }),
+      row("Real Net ROAS (Net Revenue ÷ Iklan)", (c) => c.netRoas, { indent: true, fmt: (v) => (v !== null && v !== undefined ? v.toFixed(2) + "x" : "—"), detail: true }),
       `<tr><td class="indent">(−) OPEX umum perusahaan</td>${cols.map((c) => `<td class="r ${c.key === "TOTAL" ? "total-col" : ""} ${c.key === "WA_COD" ? "col-cod" : c.key === "WA_TF" ? "col-tf" : ""}">${c.key === "TOTAL" ? sub(data.generalOpex) : ""}</td>`).join("")}</tr>`,
       `<tr class="final"><td>= PROFIT BERSIH AKHIR PERUSAHAAN</td>${cols.map((c) => `<td class="r ${c.key === "TOTAL" ? "total-col " + signClass(data.bottomLineNetProfit) : ""} ${c.key === "WA_COD" ? "col-cod" : c.key === "WA_TF" ? "col-tf" : ""}">${c.key === "TOTAL" ? rp(data.bottomLineNetProfit) : ""}</td>`).join("")}</tr>`
     ].join("");

@@ -2,7 +2,7 @@
 const path = require("path");
 const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
-const { query, getDbStatus } = require("./pool");
+const { query, getDbStatus, todayWib } = require("./pool");
 
 const DEFAULT_SETTINGS = {
   aggregator_fees: {
@@ -19,7 +19,8 @@ const DEFAULT_SETTINGS = {
   },
   operational_costs: {
     base_packing_per_order: 1500,
-    cs_commission_wa_delivered: 2000
+    cs_commission_wa_delivered: 2000,
+    cs_commission_mode: "on_delivered"
   },
   monthly_targets: {
     gross_omzet_target: 150000000,
@@ -155,6 +156,19 @@ async function migrateAndSeed() {
     // Tanggal asli dari file batch upload marketplace (tanggal live/rekap memakai order_date = hari upload)
     await query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS source_order_date DATE`);
   } catch (_) {}
+  // Pastikan 1 order maksimal memiliki 1 baris returns_rts (K3: cegah double-counting loss RTS)
+  try {
+    await query(
+      `DELETE FROM returns_rts a
+       USING returns_rts b
+       WHERE a.order_id IS NOT NULL
+         AND a.order_id = b.order_id
+         AND (a.created_at > b.created_at OR (a.created_at = b.created_at AND a.id::text > b.id::text))`
+    );
+  } catch (_) {}
+  try {
+    await query(`CREATE UNIQUE INDEX IF NOT EXISTS uq_returns_order ON returns_rts(order_id) WHERE order_id IS NOT NULL`);
+  } catch (_) {}
 
   // 4b. Ensure the app's DB role has full privileges on the schema/tables it just used.
   if (status.mode === "postgresql") {
@@ -184,7 +198,7 @@ async function migrateAndSeed() {
   // 3. Seed Master SKUs (only if empty)
   const existingSkus = await query("SELECT COUNT(*) AS cnt FROM products_sku");
   if (Number(existingSkus.rows[0].cnt) === 0) {
-    const today = new Date().toISOString().split("T")[0];
+    const today = todayWib();
     for (const s of DEFAULT_SKUS) {
       await query(
         `INSERT INTO products_sku (
@@ -255,10 +269,10 @@ async function seedPreviewSampleData() {
   const existingOrders = await query("SELECT COUNT(*) AS cnt FROM orders");
   if (Number(existingOrders.rows[0].cnt) > 0) return;
 
-  const today = new Date().toISOString().split("T")[0];
+  const today = todayWib();
   const yesterdayDate = new Date();
   yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-  const yesterday = yesterdayDate.toISOString().split("T")[0];
+  const yesterday = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(yesterdayDate);
 
   const sampleOrders = [
     {

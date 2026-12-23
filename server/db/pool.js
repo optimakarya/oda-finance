@@ -1,4 +1,6 @@
-const { Pool } = require("pg");
+const { Pool, types } = require("pg");
+// Pertahankan kolom DATE (OID 1082) sebagai string 'YYYY-MM-DD' agar tidak tergeser oleh konversi TZ lokal <-> UTC
+types.setTypeParser(1082, (v) => v);
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
@@ -299,6 +301,10 @@ async function closePool() {
   }
 }
 
+function todayWib() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
+}
+
 module.exports = {
   initPool,
   getPool,
@@ -308,5 +314,6 @@ module.exports = {
   recordAudit,
   getDbStatus,
   reconfigurePostgres,
-  upsertEnvValues
+  upsertEnvValues,
+  todayWib
 };

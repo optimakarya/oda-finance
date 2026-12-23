@@ -238,7 +238,13 @@
       byDate.get(d).push(r);
     });
 
-    const taxPct = plat === "GOOGLE" ? Number(taxRules.google_ppn_pct ?? 11) : 0;
+    const taxPct = plat === "GOOGLE"
+      ? Number(taxRules.google_ppn_pct ?? 11)
+      : plat === "SHOPEE_ADS"
+        ? Number(taxRules.shopee_ads_ppn_pct ?? 0)
+        : plat === "TIKTOK_ADS"
+          ? Number(taxRules.tiktok_ads_ppn_pct ?? 0)
+          : 0;
     const makeVirtual = (d, placement, targetCh, keySuffix) => ({
       id: `virt::${plat}::${d}::${keySuffix}`,
       _virtual: true,
@@ -297,13 +303,14 @@
     return `${d} ${months[(m || 1) - 1] || ""}`;
   }
 
-  ODA.views.ads = async function (root) {
+  ODA.views.ads = async function (root, opts = {}) {
     const autoMetaSync = localStorage.getItem("oda_meta_auto_sync") === "true";
     const selectedMetaAccs = JSON.parse(localStorage.getItem("oda_meta_accounts") || "[]");
     const range = ODA.resolveRange();
 
     // Jika tab Meta dibuka & Auto-Update ON, tarik gabungan spend harian dari Live Meta Ads
-    if (adsTab === "META" && autoMetaSync) {
+    // Lewati auto-sync saat reload pasca-edit manual agar perubahan Spend Dasar (termasuk Rp0) tidak tertimpa.
+    if (adsTab === "META" && autoMetaSync && !opts.skipAutoSync) {
       try {
         await api("/meta/sync-spend", { method: "POST", body: { ...range, accountIds: selectedMetaAccs } });
       } catch (_) {}
@@ -366,7 +373,7 @@
         { name: "campaign_name", label: "Nama Campaign (Opsional)" },
         { name: "raw_spend", label: "Biaya Iklan Sebelum Pajak (Rp)", type: "number" },
         { name: "tax_pct", label: "PPN / Pajak (%)", type: "number", placeholder: "Kosongkan = default (11% Meta/Google)" },
-        { name: "source_type", label: "Tipe Pencatatan", type: "select", options: [["MANUAL", "Input Manual"], ["BANK_ADJUSTMENT", "Penyesuaian Tagihan Bank"]] },
+        { name: "source_type", label: "Tipe Pencatatan", type: "select", options: [["MANUAL", "Input Manual"], ["BANK_ADJUSTMENT", "Penyesuaian Tagihan Bank"], ["API_AUTO", "Auto Sinkron Meta API"]] },
         { name: "notes", label: "Catatan", type: "textarea", full: true }
       ];
     };
@@ -677,17 +684,17 @@
       const r = map[b.dataset.ea];
       openModal("Edit Biaya Iklan", formFields(buildAdFields(r.platform), r), [
         { label: "Batal", cls: "btn-secondary", onClick: closeModal },
-        { label: "💾 Simpan", onClick: (btn) => withBtn(btn, async () => { await api(`/ad-spends/${r.id}`, { method: "PUT", body: readForm($("#modalBody")) }); toast("Biaya iklan diperbarui."); closeModal(); await ODA.views.ads(root); }) }
+        { label: "💾 Simpan", onClick: (btn) => withBtn(btn, async () => { await api(`/ad-spends/${r.id}`, { method: "PUT", body: readForm($("#modalBody")) }); toast("Biaya iklan diperbarui."); closeModal(); await ODA.views.ads(root, { skipAutoSync: true }); }) }
       ]);
     });
     $$("[data-da]", root).forEach((b) => b.onclick = () => confirmDialog("Hapus biaya iklan ini?", async () => {
-      await api(`/ad-spends/${b.dataset.da}`, { method: "DELETE" }); toast("Biaya iklan dihapus."); await ODA.views.ads(root);
+      await api(`/ad-spends/${b.dataset.da}`, { method: "DELETE" }); toast("Biaya iklan dihapus."); await ODA.views.ads(root, { skipAutoSync: true });
     }));
 
     const tableEl = $("#adsSheetTable", root);
     bindAdsSpreadsheet(tableEl, map, async (nextRowToFocus = null) => {
       pendingFocusRowIdx = nextRowToFocus;
-      await ODA.views.ads(root);
+      await ODA.views.ads(root, { skipAutoSync: true });
     });
 
     if (pendingFocusRowIdx !== null && tableEl) {
@@ -1317,7 +1324,18 @@
         <div class="section-title" style="margin-top:0">🚚 Biaya Packing Dasar & Komisi CS</div>
         <div id="opCostForm">${formFields([
           { name: "base_packing_per_order", label: "Biaya Packing Dasar per Paket/Resi (Rp)", type: "number", value: s.operational_costs.base_packing_per_order },
-          { name: "cs_commission_wa_delivered", label: "Komisi CS per Order WA (Rp)", type: "number", value: s.operational_costs.cs_commission_wa_delivered }
+          { name: "cs_commission_wa_delivered", label: "Komisi CS per Order WA (Rp)", type: "number", value: s.operational_costs.cs_commission_wa_delivered },
+          {
+            name: "cs_commission_mode",
+            label: "Mode Pengakuan Komisi CS",
+            type: "select",
+            full: true,
+            value: s.operational_costs.cs_commission_mode || "on_delivered",
+            options: [
+              ["on_delivered", "📦 Komisi CS baru diakui saat order DELIVERED"],
+              ["on_create", "📝 Komisi CS baru diakui saat order dibuat"]
+            ]
+          }
         ])}</div>
         <button class="btn btn-primary" style="margin-top:12px" id="btnSaveOpCost">💾 Simpan</button>
       </div>
@@ -1326,6 +1344,8 @@
         <div id="adTaxForm">${formFields([
           { name: "meta_ppn_pct", label: "PPN Meta Ads (%)", type: "number", value: s.ad_tax_and_attribution.meta_ppn_pct },
           { name: "google_ppn_pct", label: "PPN Google Ads (%)", type: "number", value: s.ad_tax_and_attribution.google_ppn_pct },
+          { name: "shopee_ads_ppn_pct", label: "PPN Shopee Ads (%)", type: "number", value: s.ad_tax_and_attribution.shopee_ads_ppn_pct ?? 0 },
+          { name: "tiktok_ads_ppn_pct", label: "PPN TikTok Ads (%)", type: "number", value: s.ad_tax_and_attribution.tiktok_ads_ppn_pct ?? 0 },
           { name: "default_meta_channel", label: "Default Channel Meta", type: "select", value: s.ad_tax_and_attribution.default_meta_channel, options: ["WHATSAPP", "SHOPEE", "TIKTOK", "OTHER"] }
         ])}</div>
         <button class="btn btn-primary" style="margin-top:12px" id="btnSaveAdTax">💾 Simpan</button>
@@ -1344,12 +1364,31 @@
 
     $("#btnSaveOpCost", body).onclick = (e) => withBtn(e.currentTarget, async () => {
       const v = readForm($("#opCostForm", body));
-      await api("/settings/operational_costs", { method: "PUT", body: { base_packing_per_order: Number(v.base_packing_per_order), cs_commission_wa_delivered: Number(v.cs_commission_wa_delivered) } });
+      await api("/settings/operational_costs", {
+        method: "PUT",
+        body: {
+          base_packing_per_order: Number(v.base_packing_per_order),
+          cs_commission_wa_delivered: Number(v.cs_commission_wa_delivered),
+          cs_commission_mode: v.cs_commission_mode || "on_delivered"
+        }
+      });
+      state.bootstrap = await api("/bootstrap");
       toast("Biaya operasional & komisi tersimpan.");
     }).catch(() => {});
     $("#btnSaveAdTax", body).onclick = (e) => withBtn(e.currentTarget, async () => {
       const v = readForm($("#adTaxForm", body));
-      await api("/settings/ad_tax_and_attribution", { method: "PUT", body: { ...s.ad_tax_and_attribution, meta_ppn_pct: Number(v.meta_ppn_pct), google_ppn_pct: Number(v.google_ppn_pct), default_meta_channel: v.default_meta_channel } });
+      await api("/settings/ad_tax_and_attribution", {
+        method: "PUT",
+        body: {
+          ...s.ad_tax_and_attribution,
+          meta_ppn_pct: Number(v.meta_ppn_pct || 0),
+          google_ppn_pct: Number(v.google_ppn_pct || 0),
+          shopee_ads_ppn_pct: Number(v.shopee_ads_ppn_pct || 0),
+          tiktok_ads_ppn_pct: Number(v.tiktok_ads_ppn_pct || 0),
+          default_meta_channel: v.default_meta_channel
+        }
+      });
+      state.bootstrap = await api("/bootstrap");
       toast("Aturan pajak & atribusi iklan tersimpan.");
     }).catch(() => {});
     $("#btnSaveAgg", body).onclick = (e) => withBtn(e.currentTarget, async () => {

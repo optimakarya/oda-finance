@@ -435,6 +435,7 @@ async function toggleMetaEntityStatus({ entityId, newStatus }) {
  */
 async function upsertAggregatedDailyMetaMap({ dailyMap, cleanedIds, taxPct, defaultChannel = "WHATSAPP", actor }) {
   let syncedCount = 0;
+  const skippedManualDates = [];
   const joinedAccIds = cleanedIds.join(",");
   const sortedDates = Array.from(dailyMap.keys()).sort();
 
@@ -442,6 +443,21 @@ async function upsertAggregatedDailyMetaMap({ dailyMap, cleanedIds, taxPct, defa
     const entry = dailyMap.get(spendDate);
     const rawSpend = Math.round(Number(entry.rawSpend || 0));
     if (rawSpend <= 0) continue;
+
+    // S9: Cegah double-counting bila sudah ada input manual META di tanggal yang sama
+    const manualExisting = await query(
+      `SELECT id FROM ad_spends
+       WHERE platform = 'META'
+         AND source_type NOT IN ('API_AUTO', 'BANK_ADJUSTMENT')
+         AND spend_date <= $1
+         AND COALESCE(end_date, spend_date) >= $1
+       LIMIT 1`,
+      [spendDate]
+    );
+    if (manualExisting.rows.length > 0) {
+      skippedManualDates.push(spendDate);
+      continue;
+    }
 
     const taxAmount = Math.round((rawSpend * taxPct) / 100);
     const totalSpend = Math.round(rawSpend + taxAmount);
@@ -556,7 +572,7 @@ async function upsertAggregatedDailyMetaMap({ dailyMap, cleanedIds, taxPct, defa
     syncedCount += 1;
   }
 
-  return { syncedCount, taxPct };
+  return { syncedCount, skippedManualDates, taxPct };
 }
 
 /**
