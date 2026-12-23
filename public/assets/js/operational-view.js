@@ -760,10 +760,10 @@
 
         <form id="formMpSingle" class="card panel">
           <div class="section-title" style="margin-top:0">⚡ Input Satuan / Quick Copy-Paste <span class="badge b-settled">HPP Presisi</span></div>
-          <textarea id="mpPaste" rows="2" placeholder="Tempel 1 baris: ID [Tab] Metode [Tab] Total [Tab] Subtotal [Tab] Penghasilan Akhir" style="margin-bottom:10px"></textarea>
+          <textarea id="mpPaste" rows="2" placeholder="Tempel 1 baris: ID [Tab] Metode [Tab] Total [Tab] Subtotal [Tab] Penghasilan Akhir [Tab] SKU/Variasi [Tab] Platform" style="margin-bottom:10px"></textarea>
           <div class="form-grid">
             <div><label>Tanggal</label><input type="date" name="order_date" value="${today()}" required /></div>
-            <div><label>Marketplace</label><select name="marketplace"><option value="Shopee">Shopee</option><option value="Tiktok Shop">TikTok Shop</option><option value="Marketplace Lainnya">Marketplace Lainnya</option></select></div>
+            <div><label>Marketplace</label><select name="marketplace"><option value="Shopee">Shopee</option><option value="Tiktok Shop">TikTok Shop / Tokopedia</option><option value="Marketplace Lainnya">Marketplace Lainnya</option></select></div>
             <div><label>ID Pemesanan</label><input name="external_order_id" required /></div>
             <div><label>Metode</label><select name="payment_method"><option value="COD">COD</option><option value="ONLINE_PAYMENT">Online Payment</option></select></div>
             <div><label>Pemasukan Kotor (Rp)</label><input type="number" name="gross_amount" required /></div>
@@ -1052,15 +1052,105 @@
     renderMpItems();
     updateMpPreview();
 
+    function parseMpSkuText(rawSku, gross) {
+      const text = String(rawSku || "").trim();
+      if (!text || text === "-") return [];
+      const parts = text.split(/\s*[+;|]\s*/).map((p) => p.trim()).filter(Boolean);
+      const out = [];
+      for (const part of parts) {
+        const lower = part.toLowerCase();
+        // Rasa: XP/EKS/Ekstra = EKS, TP/Tidak Pedas = ORI, selain itu (ORI / Pedas Sedang) = PEDAS
+        let flavor = "PEDAS";
+        if (/^\d*\s*xp\b|\bxp\b|\beks\b|ekstra|extra/i.test(lower)) flavor = "EKS";
+        else if (/^\d*\s*tp\b|\btp\b|tidak\s*pedas|non\s*pedas/i.test(lower)) flavor = "ORI";
+
+        // Kemasan & pengali berat (mis. 1KG = 2 x 500g)
+        let size = null;
+        let kgMult = 1;
+        const kgMatch = lower.match(/(\d+(?:[.,]\d+)?)\s*kg\b/);
+        if (kgMatch) {
+          const kgVal = parseFloat(kgMatch[1].replace(",", ".")) || 1;
+          size = "500G";
+          kgMult = Math.max(1, Math.round(kgVal / 0.5));
+        } else if (/\b1000\s*g?\b/.test(lower)) {
+          size = "500G";
+          kgMult = 2;
+        } else if (/\b100\s*g?\b/.test(lower)) {
+          size = "100G";
+        } else if (/\b250\s*g?\b/.test(lower)) {
+          size = "250G";
+        } else if (/\b500\s*g?\b/.test(lower)) {
+          size = "500G";
+        } else if (gross > 0 && gross < 21000) {
+          size = "100G";
+        } else if (gross >= 21000 && gross < 29500) {
+          size = "250G";
+        } else {
+          size = "500G";
+        }
+
+        // Jumlah pack dari awalan angka (mis. "1ORI", "2 (Pedas Sedang)"), atau ", 2 Pack" / "x2"
+        let packs = 1;
+        const leadMatch = part.match(/^(\d+)(?=\s*(?:[A-Za-z(]|$))/);
+        const packWordMatch = lower.match(/(\d+)\s*pack\b/);
+        const xMatch = lower.match(/\bx\s*(\d+)\b/);
+        if (leadMatch && !["100", "250", "500", "1000"].includes(leadMatch[1])) {
+          packs = Math.max(1, parseInt(leadMatch[1], 10));
+        } else if (packWordMatch) {
+          packs = Math.max(1, parseInt(packWordMatch[1], 10));
+        } else if (xMatch) {
+          packs = Math.max(1, parseInt(xMatch[1], 10));
+        }
+
+        const sku = pickSku(flavor, size);
+        if (sku?.sku_code) {
+          out.push({ sku_code: sku.sku_code, qty: packs * kgMult, bonus_type: "REGULAR" });
+        }
+      }
+      return out;
+    }
+
     $("#mpPaste", body).oninput = (e) => {
-      const cols = e.target.value.trim().split(/\t|\s{2,}/).map((c) => c.trim());
+      const lines = e.target.value
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .filter((l) => !/^#?\s*id pemesanan/i.test(l) && !/^no\.?\s*pesanan/i.test(l));
+      if (lines.length === 0) return;
+      let cols = lines[0].split(/\t|\s{2,}/).map((c) => c.trim());
+      if (cols.length >= 6 && /^\d{1,4}$/.test(cols[0])) {
+        cols = cols.slice(1);
+      }
       if (cols.length < 4) return;
       const toNum = (s) => parseInt(String(s || "").replace(/,\d{1,2}$/, "").replace(/[^0-9]/g, ""), 10) || "";
-      form.querySelector("[name=external_order_id]").value = cols[0];
+      const orderId = cols[0];
+      const gross = cols.length >= 5 ? toNum(cols[3]) : toNum(cols[2]);
+      const payout = cols.length >= 5 ? toNum(cols[4]) : toNum(cols[3]);
+
+      form.querySelector("[name=external_order_id]").value = orderId;
       form.querySelector("[name=payment_method]").value = /cod|bayar di tempat/i.test(cols[1]) ? "COD" : "ONLINE_PAYMENT";
-      form.querySelector("[name=marketplace]").value = /^\d{15,20}$/.test(cols[0]) ? "Tiktok Shop" : "Shopee";
-      form.querySelector("[name=gross_amount]").value = cols.length >= 5 ? toNum(cols[3]) : toNum(cols[2]);
-      form.querySelector("[name=estimated_net_payout]").value = cols.length >= 5 ? toNum(cols[4]) : toNum(cols[3]);
+
+      const platRaw = (cols[6] || "").trim();
+      let marketplace = /^\d{15,20}$/.test(orderId) ? "Tiktok Shop" : "Shopee";
+      if (platRaw) {
+        if (/shopee/i.test(platRaw)) marketplace = "Shopee";
+        else if (/tiktok|tokopedia/i.test(platRaw)) marketplace = "Tiktok Shop";
+        else marketplace = "Marketplace Lainnya";
+      }
+      form.querySelector("[name=marketplace]").value = marketplace;
+      form.querySelector("[name=gross_amount]").value = gross;
+      form.querySelector("[name=estimated_net_payout]").value = payout;
+
+      const parsedItems = cols.length >= 6 ? parseMpSkuText(cols[5], Number(gross || 0)) : [];
+      if (parsedItems.length > 0) {
+        varSel.value = "manual";
+        mpItems = parsedItems;
+        mpItemsDirty = true;
+        renderMpItems();
+      } else {
+        varSel.value = "auto";
+        mpItemsDirty = false;
+      }
       updateMpPreview();
     };
     form.onsubmit = (e) => {
