@@ -44,7 +44,7 @@ async function createRecord(table, data, actor, summary, webhookMeta = {}) {
     afterData: saved
   });
   enqueueMirror({ tabName: ENTITY_CONFIG[table]?.tab, pgTable: table, action: "CREATE", recordId: id, record: saved, auditEntry: audit });
-  const mapped = buildMetaDashboardPayload(table, saved, actor, webhookMeta);
+  const mapped = webhookMeta?.skipOutgoingWebhook ? null : buildMetaDashboardPayload(table, saved, actor, webhookMeta);
   if (mapped) {
     dispatchN8nWebhook("form", mapped.webhookType, mapped.payload);
   }

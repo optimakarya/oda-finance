@@ -354,19 +354,43 @@
     const load = async () => {
       const { rows } = await api(`/returns?${rangeQS()}`);
       mount.innerHTML = `<div class="table-wrap"><table>
-        <thead><tr><th>Aksi</th><th>Tanggal</th><th>Channel</th><th>Pelanggan / Kurir</th><th class="r">Ongkir Pergi</th><th class="r">Ongkir Retur</th><th class="r">Packing</th><th class="r">HPP Rusak</th><th class="r">Total Loss Riil</th></tr></thead>
+        <thead><tr><th>Aksi</th><th>Tanggal</th><th>Channel</th><th>ID Pesanan / Sumber</th><th>Pelanggan / Kurir</th><th class="r">Ongkir Pergi</th><th class="r">Ongkir Retur</th><th class="r">Packing</th><th class="r">HPP Rusak</th><th class="r">Total Loss Riil</th></tr></thead>
         <tbody>${rows.map((r) => `<tr>
           <td><div class="row-actions">
-            ${can("finance") ? `<button class="icon-btn" data-drts="${r.id}" style="color:var(--coral)" title="Hapus">🗑️</button>` : "—"}
+            <button class="icon-btn" data-erts="${r.id}" title="Edit RTS">✏️</button>
+            ${can("finance") ? `<button class="icon-btn" data-drts="${r.id}" style="color:var(--coral)" title="Hapus">🗑️</button>` : ""}
           </div></td>
           <td>${fmtDate(r.return_date)}</td>
           <td>${channelBadge(r.channel_code)}</td>
-          <td class="wrap"><b>${esc(r.customer_name || r.external_order_id || "—")}</b><div class="hint">${esc(r.aggregator || "")} · ${esc(r.courier || "")}</div></td>
+          <td>
+            <b>${esc(r.external_order_id || "—")}</b>
+            <div>${r.order_id ? `<span class="badge b-settled" style="font-size:10px">🔗 Order DB</span>` : `<span class="badge b-est" style="font-size:10px">📝 Standalone</span>`}</div>
+          </td>
+          <td class="wrap"><b>${esc(r.customer_name || r.external_order_id || "—")}</b><div class="hint">${esc(r.aggregator || "—")} · ${esc(r.courier || "—")} · ${r.is_restocked ? "Restock" : "<span class='neg'>Rusak</span>"}</div></td>
           <td class="r">${rp(r.outbound_shipping_loss)}</td><td class="r">${rp(r.return_shipping_loss)}</td>
           <td class="r">${rp(r.damaged_packing_loss)}</td><td class="r">${rp(r.damaged_product_hpp_loss)}</td>
           <td class="r neg"><b>${rp(r.total_real_loss)}</b></td>
-        </tr>`).join("") || `<tr><td colspan="9" style="text-align:center;padding:24px" class="hint">Belum ada riwayat Paket Return pada periode ini.</td></tr>`}</tbody>
+        </tr>`).join("") || `<tr><td colspan="10" style="text-align:center;padding:24px" class="hint">Belum ada riwayat Paket Return pada periode ini.</td></tr>`}</tbody>
       </table></div>`;
+      const rMap = Object.fromEntries(rows.map((r) => [r.id, r]));
+      $$("[data-erts]", mount).forEach((b) => b.onclick = () => {
+        const r = rMap[b.dataset.erts];
+        openModal(`Edit Paket Return — ${r.external_order_id || r.customer_name || ""}`, formFields([
+          { name: "return_date", label: "Tanggal Return", type: "date" },
+          { name: "channel_code", label: "Channel", type: "select", options: [["SHOPEE", "🛒 Shopee"], ["TIKTOK", "🎵 TikTok Shop"], ["WA_COD", "💬 WA COD"], ["WA_TF", "🏦 WA Transfer"], ["OTHER", "🏪 Lainnya"]] },
+          { name: "external_order_id", label: "ID Pesanan / Resi" },
+          { name: "customer_name", label: "Nama Pelanggan" },
+          { name: "outbound_shipping_loss", label: "Ongkir Pergi Hangus (Rp)", type: "number" },
+          { name: "return_shipping_loss", label: "Ongkir Retur (Rp)", type: "number" },
+          { name: "damaged_packing_loss", label: "Packing Rusak (Rp)", type: "number" },
+          { name: "damaged_product_hpp_loss", label: "HPP Produk Rusak (Rp)", type: "number" },
+          { name: "is_restocked", label: "Status Barang", type: "checkbox", checkLabel: "Produk layak jual ulang (Restock — HPP rusak = 0)" },
+          { name: "notes", label: "Keterangan Evaluasi", type: "textarea", full: true }
+        ], r), [
+          { label: "Batal", cls: "btn-secondary", onClick: closeModal },
+          { label: "💾 Simpan", onClick: (btn) => withBtn(btn, async () => { await api(`/returns/${r.id}`, { method: "PUT", body: readForm($("#modalBody")) }); toast("Data Paket Return diperbarui."); closeModal(); await load(); }) }
+        ]);
+      });
       $$("[data-drts]", mount).forEach((b) => b.onclick = () => confirmDialog("Hapus data Paket Return ini?", async () => {
         await api(`/returns/${b.dataset.drts}`, { method: "DELETE" }); toast("RTS dihapus."); await load();
       }));
@@ -1294,39 +1318,95 @@
     };
   }
 
-  // ---------- 5. INPUT PAKET RETURN (RTS) ----------
+  // ---------- 5. INPUT PAKET RETURN (RTS) — CARI DB & INPUT MANDIRI SHOPEE/TIKTOK ----------
   function renderRtsInput(body) {
+    const basePacking = Number(state.bootstrap.settings?.operational_costs?.base_packing_per_order ?? 1500);
+    const skus = state.bootstrap.skus || [];
+    const ref500 = skus.find((s) => s.pack_size === "500g") || skus[0];
+    const hppPerKgEst = ref500 && Number(ref500.weight_kg) > 0 && Number(ref500.hpp_product) > 0
+      ? Math.round(Number(ref500.hpp_product) / Number(ref500.weight_kg))
+      : 28000;
+
+    let rtsMode = "search"; // "search" | "manual"
     let selectedOrder = null;
     let searchTimer = null;
+
+    const COURIERS = ["", "SPX", "J&T", "JNE", "IDEXPRESS", "SICEPAT", "AnterAja", "Ninja", "POSind", "Lion Parcel", "SAP", "Tiki", "Lainnya"];
+    const AGGREGATORS = ["Shopee", "Tiktok", "Mengantar", "KiriminAja", "KomShip", "Lincah", "Lainnya"];
+    const QUICK_REASONS = [
+      "Gagal kirim / Penerima tidak di tempat",
+      "Ditolak pembeli (COD)",
+      "Alamat tidak lengkap / No. tidak aktif",
+      "Kemasan rusak / Komplain pembeli"
+    ];
 
     body.innerHTML = `
       <form id="formRtsNew" class="card panel">
         <div class="section-title" style="margin-top:0">
           <span>📦 Input Paket Return (RTS) Berbasis Kerugian Riil</span>
-          <span class="badge b-rts">Wajib Tandai Pesanan Pelanggan</span>
+          <div class="segmented" id="rtsModeSwitch">
+            <button type="button" data-rts-mode="search" class="active">🔍 Cari di Database</button>
+            <button type="button" data-rts-mode="manual">➕ Input Manual (Belum di DB)</button>
+          </div>
         </div>
 
         <div class="grid g-2" style="align-items:start">
-          <!-- KIRI: Cari Pelanggan & Tandai RTS -->
+          <!-- KIRI: Pencarian DB atau Input Identitas Paket Shopee/TikTok/WA -->
           <div>
-            <div class="form-step">
-              <div class="step-head"><span class="step-title"><span class="step-num">1</span> Cari Data Pelanggan (Otomatis)</span></div>
-              <div class="form-grid">
-                <div><label>No. WhatsApp</label><input id="rtsSearchWa" name="customer_wa" placeholder="Ketik nomor WA..." autocomplete="off" /></div>
-                <div><label>Nama Pelanggan</label><input id="rtsSearchName" name="customer_name" placeholder="Ketik nama pelanggan..." autocomplete="off" /></div>
+            <div class="form-step" id="rtsSearchStep">
+              <div class="step-head"><span class="step-title"><span class="step-num">1</span> Cari Pesanan (ID Shopee/TikTok, Resi, WA, atau Nama)</span></div>
+              <div style="display:flex;gap:8px;align-items:center">
+                <input id="rtsUnifiedQuery" placeholder="Tempel ID Pesanan Shopee/TikTok, No. Resi, No. WA, atau Nama..." autocomplete="off" />
+                <button type="button" class="btn btn-secondary" id="btnRtsSearchNow" style="white-space:nowrap">🔍 Cari</button>
               </div>
               <div id="rtsSearchResults" style="margin-top:12px">
-                <div class="hint">Ketik No. WhatsApp atau Nama Pelanggan untuk mencari pesanan yang sudah ada.</div>
+                <div class="hint">Ketik minimal 2 karakter (ID Pesanan, Resi, WA, atau Nama). Jika belum ada di database, bisa langsung klik <b>Input Manual</b>.</div>
               </div>
             </div>
 
-            <div class="form-step" id="rtsSelectedBox" style="margin-bottom:0;border-color:rgba(226,104,83,.4)">
+            <div class="form-step hidden" id="rtsLinkedBox" style="border-color:rgba(47,168,164,.45)">
               <div class="step-head">
-                <span class="step-title"><span class="step-num">2</span> Status Penandaan Paket Return (RTS)</span>
-                <button type="button" class="icon-btn hidden" id="btnClearRtsOrder" style="color:var(--coral)">✕ Ganti</button>
+                <span class="step-title"><span class="step-num">2</span> Pesanan Ditandai Return (RTS)</span>
+                <button type="button" class="icon-btn" id="btnClearRtsOrder" style="color:var(--coral)">✕ Ganti</button>
               </div>
-              <div id="rtsSelectedInfo" class="error-box" style="margin:0">
-                ⚠️ Belum ada pesanan yang ditandai RTS. Cari pelanggan di atas lalu klik <b>📦 Tandai Paket Return (RTS)</b>.
+              <div id="rtsSelectedInfo" class="success-box" style="margin:0"></div>
+            </div>
+
+            <div class="form-step hidden" id="rtsManualStep">
+              <div class="step-head">
+                <span class="step-title"><span class="step-num">1</span> Identitas Paket Return (Belum Ada di DB)</span>
+                <span class="badge b-est">Standalone</span>
+              </div>
+              <label style="margin-bottom:6px">Pilih Channel Penjualan Cepat</label>
+              <div class="tpl-chips" id="rtsChannelChips" style="margin-bottom:12px">
+                <button type="button" class="tpl-chip active" data-rts-ch="SHOPEE">🛒 Shopee</button>
+                <button type="button" class="tpl-chip" data-rts-ch="TIKTOK">🎵 TikTok Shop</button>
+                <button type="button" class="tpl-chip" data-rts-ch="WA_COD">💬 WA COD</button>
+                <button type="button" class="tpl-chip" data-rts-ch="WA_TF">🏦 WA Transfer</button>
+                <button type="button" class="tpl-chip" data-rts-ch="OTHER">🏪 Lainnya</button>
+              </div>
+              <input type="hidden" name="channel_code" id="rtsChannelInput" value="SHOPEE" />
+              <div class="form-grid">
+                <div class="full">
+                  <label>ID Pesanan / No. Resi (Shopee / TikTok / Ekspedisi)</label>
+                  <input name="external_order_id" id="rtsExtId" placeholder="Contoh: 261228ABC123 atau 579812345678901234" />
+                </div>
+                <div>
+                  <label>Penyedia / Platform</label>
+                  <select name="aggregator" id="rtsAggSelect">
+                    ${AGGREGATORS.map((a) => `<option value="${a}" ${a === "Shopee" ? "selected" : ""}>${a}</option>`).join("")}
+                  </select>
+                </div>
+                <div>
+                  <label>Kurir Ekspedisi</label>
+                  <select name="courier" id="rtsCourierSelect">
+                    ${COURIERS.map((c) => `<option value="${c}" ${c === "SPX" ? "selected" : ""}>${c || "Pilih Kurir..."}</option>`).join("")}
+                  </select>
+                </div>
+                <div><label>Nama Pelanggan <span class="hint" style="text-transform:none">(opsional utk MP)</span></label><input name="customer_name" id="rtsCustName" placeholder="Otomatis jika kosong" /></div>
+                <div><label>No. WhatsApp <span class="hint" style="text-transform:none">(opsional)</span></label><input name="customer_wa" id="rtsCustWa" placeholder="08... (kosongkan utk MP)" /></div>
+                <div><label>Berat Paket (Kg)</label><input type="number" step="0.05" min="0" name="weight_kg" id="rtsWeightKg" value="0.5" /></div>
+                <div><label>Lost Omzet (Info, Rp)</label><input type="number" min="0" name="lost_gross_omzet" id="rtsLostOmzet" value="0" placeholder="Harga jual paket" /></div>
               </div>
             </div>
           </div>
@@ -1334,25 +1414,38 @@
           <!-- KANAN: Rincian Kerugian Riil & Simpan -->
           <div>
             <div class="form-step">
-              <div class="step-head"><span class="step-title"><span class="step-num">3</span> Rincian Kerugian Riil RTS</span></div>
+              <div class="step-head"><span class="step-title"><span class="step-num">2</span> Rincian Kerugian Riil RTS</span></div>
               <div class="form-grid">
                 <div><label>Tanggal Return</label><input type="date" name="return_date" value="${today()}" required /></div>
-                <div><label>Lost Omzet (Info, Rp)</label><input type="number" name="lost_gross_omzet" value="0" readonly style="background:var(--sub)" /></div>
-                <div><label>Ongkir Pergi Hangus (Rp)</label><input type="number" name="outbound_shipping_loss" value="0" required /></div>
-                <div><label>Ongkir Retur (Rp)</label><input type="number" name="return_shipping_loss" value="0" required /></div>
-                <div><label>Biaya Packing Rusak (Rp)</label><input type="number" name="damaged_packing_loss" value="1500" required /></div>
+                <div><label>Ongkir Pergi Hangus (Rp)</label><input type="number" min="0" name="outbound_shipping_loss" value="0" required /></div>
+                <div><label>Ongkir Retur (Rp)</label><input type="number" min="0" name="return_shipping_loss" value="0" required /></div>
+                <div><label>Biaya Packing Rusak (Rp)</label><input type="number" min="0" name="damaged_packing_loss" value="${basePacking}" required /></div>
                 <div class="full">
-                  <label style="text-transform:none;display:flex;align-items:center;gap:8px;font-family:'Inter';font-size:13px;color:var(--text);cursor:pointer">
-                    <input type="checkbox" name="is_restocked" checked /> Produk masih layak jual ulang (Restock — HPP produk tidak hangus)
+                  <label class="conn-check" style="margin-top:2px">
+                    <input type="checkbox" name="is_restocked" id="rtsRestockCheck" checked />
+                    <span>Produk masih layak jual ulang (Restock — HPP produk tidak hangus)</span>
                   </label>
                 </div>
-                <div class="full"><label>Keterangan Evaluasi Return</label><textarea name="notes" rows="3" placeholder="Alasan paket retur / evaluasi kurir..." required></textarea></div>
+                <div class="full hidden" id="rtsHppLossWrap">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+                    <label style="margin:0">HPP Produk Rusak / Tidak Layak Jual (Rp)</label>
+                    <button type="button" class="link-chip" id="btnEstHppLoss" style="padding:2px 8px;font-size:11px">⚡ Estimasi dari Berat</button>
+                  </div>
+                  <input type="number" min="0" name="damaged_product_hpp_loss" id="rtsHppLossInput" value="0" />
+                </div>
+                <div class="full">
+                  <label>Keterangan Evaluasi Return</label>
+                  <div class="tpl-chips" style="margin-bottom:8px">
+                    ${QUICK_REASONS.map((rsn) => `<button type="button" class="tpl-chip" data-rts-reason="${esc(rsn)}" style="padding:4px 10px;font-size:11px">${esc(rsn)}</button>`).join("")}
+                  </div>
+                  <textarea name="notes" id="rtsNotes" rows="2" placeholder="Alasan paket retur / evaluasi kurir..." required></textarea>
+                </div>
               </div>
             </div>
 
             <div class="calc-box calc-box-pro" style="margin-top:0;margin-bottom:14px">
-              <div><span>Total Kerugian Kas Riil</span><b class="neg" id="rtsRealLossPreview">Rp1.500</b></div>
-              <div><span>Status Tombol Simpan</span><b id="rtsReadyStatus" class="neg">Menunggu Tandai RTS</b></div>
+              <div><span>Total Kerugian Kas Riil</span><b class="neg" id="rtsRealLossPreview">${rp(basePacking)}</b></div>
+              <div><span>Mode Penyimpanan</span><b id="rtsReadyStatus" class="neg">Menunggu Pilih Order</b></div>
             </div>
 
             <button type="submit" class="btn btn-primary btn-block btn-shimmer" id="btnSaveRts" disabled style="padding:12px 22px">💾 Simpan Paket Return</button>
@@ -1361,49 +1454,139 @@
       </form>`;
 
     const form = $("#formRtsNew", body);
-    const waInput = $("#rtsSearchWa", body);
-    const nameInput = $("#rtsSearchName", body);
+    const qInput = $("#rtsUnifiedQuery", body);
     const resBox = $("#rtsSearchResults", body);
+    const searchStep = $("#rtsSearchStep", body);
+    const linkedBox = $("#rtsLinkedBox", body);
+    const manualStep = $("#rtsManualStep", body);
     const selInfo = $("#rtsSelectedInfo", body);
     const clearBtn = $("#btnClearRtsOrder", body);
     const saveBtn = $("#btnSaveRts", body);
+    const restockCheck = $("#rtsRestockCheck", body);
+    const hppWrap = $("#rtsHppLossWrap", body);
+    const hppInput = $("#rtsHppLossInput", body);
+    const channelInput = $("#rtsChannelInput", body);
+    const extIdInput = $("#rtsExtId", body);
+    const aggSel = $("#rtsAggSelect", body);
+    const courierSel = $("#rtsCourierSelect", body);
 
     const updateLossPreview = () => {
       const d = readForm(form);
-      const total = Number(d.outbound_shipping_loss || 0) + Number(d.return_shipping_loss || 0) + Number(d.damaged_packing_loss || 0);
+      const isRestocked = Boolean(restockCheck.checked);
+      hppWrap.classList.toggle("hidden", isRestocked);
+      const hppLoss = isRestocked ? 0 : Math.max(0, Number(d.damaged_product_hpp_loss || 0));
+      const total = Math.max(0, Number(d.outbound_shipping_loss || 0))
+        + Math.max(0, Number(d.return_shipping_loss || 0))
+        + Math.max(0, Number(d.damaged_packing_loss || 0))
+        + hppLoss;
       $("#rtsRealLossPreview", body).textContent = rp(total);
+    };
+
+    const applyChannelPreset = (ch, resetCosts = true) => {
+      channelInput.value = ch;
+      $$("[data-rts-ch]", body).forEach((b) => b.classList.toggle("active", b.dataset.rtsCh === ch));
+      if (ch === "SHOPEE") {
+        aggSel.value = "Shopee";
+        courierSel.value = "SPX";
+        if (resetCosts) {
+          form.querySelector("[name=outbound_shipping_loss]").value = 0;
+          form.querySelector("[name=return_shipping_loss]").value = 0;
+          form.querySelector("[name=damaged_packing_loss]").value = basePacking;
+        }
+      } else if (ch === "TIKTOK") {
+        aggSel.value = "Tiktok";
+        courierSel.value = "J&T";
+        if (resetCosts) {
+          form.querySelector("[name=outbound_shipping_loss]").value = 0;
+          form.querySelector("[name=return_shipping_loss]").value = 0;
+          form.querySelector("[name=damaged_packing_loss]").value = basePacking;
+        }
+      } else if (ch === "WA_COD" || ch === "WA_TF") {
+        aggSel.value = "Mengantar";
+        courierSel.value = "J&T";
+        if (resetCosts) {
+          form.querySelector("[name=damaged_packing_loss]").value = basePacking;
+        }
+      } else {
+        aggSel.value = "Lainnya";
+        courierSel.value = "Lainnya";
+      }
+      updateLossPreview();
+    };
+
+    const setMode = (mode) => {
+      rtsMode = mode;
+      $$("[data-rts-mode]", body).forEach((b) => b.classList.toggle("active", b.dataset.rtsMode === mode));
+      if (mode === "manual") {
+        selectedOrder = null;
+        searchStep.classList.add("hidden");
+        linkedBox.classList.add("hidden");
+        manualStep.classList.remove("hidden");
+        saveBtn.disabled = false;
+        $("#rtsReadyStatus", body).textContent = "Standalone (Belum di DB) ✔";
+        $("#rtsReadyStatus", body).className = "pos";
+      } else {
+        manualStep.classList.add("hidden");
+        searchStep.classList.remove("hidden");
+        linkedBox.classList.toggle("hidden", !selectedOrder);
+        saveBtn.disabled = !selectedOrder;
+        $("#rtsReadyStatus", body).textContent = selectedOrder ? "Terkait Order DB ✔" : "Menunggu Pilih Order";
+        $("#rtsReadyStatus", body).className = selectedOrder ? "pos" : "neg";
+      }
+      updateLossPreview();
+    };
+
+    const switchToManualWithQuery = (rawQuery = "") => {
+      const q = String(rawQuery || "").trim();
+      setMode("manual");
+      if (q) {
+        if (/^\d{15,20}$/.test(q)) {
+          extIdInput.value = q;
+          applyChannelPreset("TIKTOK", true);
+        } else if (/^0?8\d{7,}$|^628\d{7,}$/.test(q.replace(/[^0-9]/g, "")) && q.replace(/[^0-9]/g, "").length <= 14) {
+          $("#rtsCustWa", body).value = q;
+          applyChannelPreset("WA_COD", true);
+        } else if (/[0-9]/.test(q) && !/\s/.test(q)) {
+          extIdInput.value = q;
+          applyChannelPreset("SHOPEE", true);
+        } else {
+          $("#rtsCustName", body).value = q;
+          applyChannelPreset("SHOPEE", true);
+        }
+      } else {
+        applyChannelPreset(channelInput.value || "SHOPEE", true);
+      }
+      extIdInput.focus();
     };
 
     const setSelectedOrder = (o) => {
       selectedOrder = o;
       if (o) {
-        waInput.value = o.customer_wa || "";
-        nameInput.value = o.customer_name || "";
+        linkedBox.classList.remove("hidden");
         form.querySelector("[name=lost_gross_omzet]").value = Number(o.gross_amount || 0);
         form.querySelector("[name=outbound_shipping_loss]").value = Number(o.shipping_cost || 0);
-        form.querySelector("[name=return_shipping_loss]").value = Math.round(Number(o.shipping_cost || 0) * 0.5);
-        form.querySelector("[name=damaged_packing_loss]").value = Number(o.total_packing_cost || 1500);
-        selInfo.className = "success-box";
+        form.querySelector("[name=return_shipping_loss]").value = o.parent_channel === "WHATSAPP"
+          ? Math.round(Number(o.shipping_cost || 0) * 0.5)
+          : 0;
+        form.querySelector("[name=damaged_packing_loss]").value = Number(o.total_packing_cost || basePacking);
+        hppInput.value = Math.round(Number(o.total_hpp_product || 0) + Number(o.total_hpp_bonus || 0));
         selInfo.innerHTML = `✅ <b>Ditandai Paket Return (RTS):</b> <code>${esc(o.external_order_id)}</code> · <b>${esc(o.customer_name)}</b> (${esc(CHANNEL_LABEL[o.channel_code] || o.channel_code)} · ${rp(o.gross_amount)})`;
-        clearBtn.classList.remove("hidden");
         saveBtn.disabled = false;
-        $("#rtsReadyStatus", body).textContent = "Siap Disimpan ✔";
+        $("#rtsReadyStatus", body).textContent = "Terkait Order DB ✔";
         $("#rtsReadyStatus", body).className = "pos";
       } else {
-        selInfo.className = "error-box";
-        selInfo.innerHTML = `⚠️ Belum ada pesanan yang ditandai RTS. Cari pelanggan di atas lalu klik <b>📦 Tandai Paket Return (RTS)</b>.`;
-        clearBtn.classList.add("hidden");
-        saveBtn.disabled = true;
-        $("#rtsReadyStatus", body).textContent = "Menunggu Tandai RTS";
+        linkedBox.classList.add("hidden");
+        saveBtn.disabled = rtsMode === "search";
+        $("#rtsReadyStatus", body).textContent = "Menunggu Pilih Order";
         $("#rtsReadyStatus", body).className = "neg";
       }
       updateLossPreview();
     };
 
     const runSearch = async () => {
-      const q = (waInput.value.trim() || nameInput.value.trim());
+      const q = qInput.value.trim();
       if (q.length < 2) {
-        resBox.innerHTML = `<div class="hint">Ketik minimal 2 karakter pada No. WhatsApp atau Nama Pelanggan.</div>`;
+        resBox.innerHTML = `<div class="hint">Ketik minimal 2 karakter (ID Pesanan, Resi, WA, atau Nama).</div>`;
         return;
       }
       resBox.innerHTML = `<div class="hint">🔍 Mencari pesanan "${esc(q)}"...</div>`;
@@ -1411,16 +1594,23 @@
         const { orders } = await api(`/orders?since=2020-01-01&until=${today()}&search=${encodeURIComponent(q)}`);
         const activeOrders = orders.filter((o) => o.delivery_status !== "RTS" && o.delivery_status !== "CANCELLED");
         if (activeOrders.length === 0) {
-          resBox.innerHTML = `<div class="error-box" style="margin:0">Tidak ditemukan pesanan aktif untuk "${esc(q)}".</div>`;
+          resBox.innerHTML = `
+            <div class="error-box" style="margin:0 0 10px">Tidak ditemukan pesanan aktif di database untuk "<b>${esc(q)}</b>".</div>
+            <button type="button" class="btn btn-primary btn-block" id="btnJumpRtsManual">➕ Input Manual untuk "${esc(q)}" (Belum Ada di DB)</button>`;
+          $("#btnJumpRtsManual", resBox).onclick = () => switchToManualWithQuery(q);
           return;
         }
         resBox.innerHTML = `<div class="mini-list" style="max-height:240px;overflow-y:auto">
           ${activeOrders.slice(0, 10).map((o) => `<div class="mini-row" style="align-items:center;gap:8px;flex-wrap:wrap">
             <div>
-              <b>${esc(o.customer_name)}</b> <span class="hint">(${esc(o.customer_wa || "—")})</span>
-              <div class="hint">${fmtDate(o.order_date)} · ${esc(o.external_order_id)} · ${esc(CHANNEL_LABEL[o.channel_code] || o.channel_code)} · <b>${rp(o.gross_amount)}</b></div>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                ${channelBadge(o.channel_code)}
+                <b>${esc(o.external_order_id)}</b>
+                <span class="hint">${fmtDate(o.order_date)}</span>
+              </div>
+              <div class="hint" style="margin-top:3px">${esc(o.customer_name)} ${o.customer_wa ? `(${esc(o.customer_wa)})` : ""} · <b>${rp(o.gross_amount)}</b></div>
             </div>
-            <button type="button" class="btn btn-danger" style="padding:6px 10px;font-size:11.5px" data-pick-rts="${o.id}">📦 Tandai Paket Return (RTS)</button>
+            <button type="button" class="btn btn-danger" style="padding:6px 10px;font-size:11.5px" data-pick-rts="${o.id}">📦 Tandai RTS</button>
           </div>`).join("")}
         </div>`;
         const oMap = Object.fromEntries(activeOrders.map((o) => [o.id, o]));
@@ -1435,30 +1625,69 @@
       }
     };
 
-    const scheduleSearch = () => {
+    $$("[data-rts-mode]", body).forEach((b) => b.onclick = () => setMode(b.dataset.rtsMode));
+    $$("[data-rts-ch]", body).forEach((b) => b.onclick = () => applyChannelPreset(b.dataset.rtsCh, true));
+    $$("[data-rts-reason]", body).forEach((b) => b.onclick = () => {
+      $("#rtsNotes", body).value = b.dataset.rtsReason;
+      $("#rtsNotes", body).focus();
+    });
+
+    extIdInput.oninput = () => {
+      const val = extIdInput.value.trim();
+      if (/^\d{15,20}$/.test(val) && channelInput.value !== "TIKTOK") {
+        applyChannelPreset("TIKTOK", false);
+      } else if (/^[A-Z0-9]{12,18}$/i.test(val) && /[A-Z]/i.test(val) && channelInput.value === "TIKTOK") {
+        applyChannelPreset("SHOPEE", false);
+      }
+    };
+
+    $("#btnEstHppLoss", body).onclick = () => {
+      if (selectedOrder) {
+        hppInput.value = Math.round(Number(selectedOrder.total_hpp_product || 0) + Number(selectedOrder.total_hpp_bonus || 0));
+      } else {
+        const kg = Number($("#rtsWeightKg", body).value || 0.5);
+        hppInput.value = Math.round(kg * hppPerKgEst);
+      }
+      updateLossPreview();
+    };
+
+    qInput.oninput = () => {
       clearTimeout(searchTimer);
       searchTimer = setTimeout(runSearch, 280);
     };
-    waInput.oninput = scheduleSearch;
-    nameInput.oninput = scheduleSearch;
+    $("#btnRtsSearchNow", body).onclick = runSearch;
     clearBtn.onclick = () => setSelectedOrder(null);
+    restockCheck.onchange = updateLossPreview;
     form.oninput = updateLossPreview;
     updateLossPreview();
 
     form.onsubmit = (e) => {
       e.preventDefault();
-      if (!selectedOrder) {
-        toast("Wajib cari pelanggan & klik 'Tandai Paket Return (RTS)' terlebih dahulu!", "err");
-        return;
-      }
       withBtn(saveBtn, async () => {
         const d = readForm(form);
-        await api(`/orders/${selectedOrder.id}/mark-rts`, { method: "POST", body: d });
-        toast("Paket Return (RTS) tersimpan ke PostgreSQL & Google Sheets.");
+        if (rtsMode === "search") {
+          if (!selectedOrder) throw new Error("Cari & tandai pesanan terlebih dahulu, atau pindah ke tab 'Input Manual (Belum di DB)'.");
+          await api(`/orders/${selectedOrder.id}/mark-rts`, { method: "POST", body: d });
+          toast("Paket Return (RTS) terkait order tersimpan ke PostgreSQL & Google Sheets.");
+        } else {
+          const r = await api("/returns", { method: "POST", body: d });
+          toast(r.autoLinked
+            ? "ID Pesanan cocok dengan order di DB — otomatis ditautkan & ditandai RTS!"
+            : "Paket Return (Belum di DB) tersimpan & langsung terhitung di Profit per Channel.");
+        }
+        const keepMode = rtsMode;
+        const keepCh = channelInput.value || "SHOPEE";
         form.reset();
         form.querySelector("[name=return_date]").value = today();
+        form.querySelector("[name=damaged_packing_loss]").value = basePacking;
+        form.querySelector("[name=weight_kg]").value = "0.5";
+        restockCheck.checked = true;
         setSelectedOrder(null);
-        resBox.innerHTML = `<div class="hint">Ketik No. WhatsApp atau Nama Pelanggan untuk mencari pesanan yang sudah ada.</div>`;
+        resBox.innerHTML = `<div class="hint">Ketik minimal 2 karakter (ID Pesanan, Resi, WA, atau Nama). Jika belum ada di database, bisa langsung klik <b>Input Manual</b>.</div>`;
+        if (keepMode === "manual") {
+          setMode("manual");
+          applyChannelPreset(keepCh, true);
+        }
         if (reloadContextListFn) await reloadContextListFn();
       }, "Menyimpan...").catch(() => {});
     };

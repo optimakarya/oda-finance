@@ -20,7 +20,8 @@ function normalizeWa(v) {
 
 const ORDER_COLUMNS = [
   "external_order_id", "channel_code", "parent_channel", "order_date", "source_order_date", "customer_name", "customer_wa",
-  "customer_address", "payment_method", "aggregator", "courier", "resi_number", "items_summary", "items_json",
+  "customer_address", "payment_method", "aggregator", "courier", "resi_number", "mengantar_order_id",
+  "tracking_status_raw", "delivered_at", "tracking_updated_at", "items_summary", "items_json",
   "total_weight_kg", "gross_amount", "shipping_cost", "platform_or_cod_fee", "other_deductions",
   "estimated_net_payout", "actual_net_payout", "total_hpp_product", "total_hpp_bonus", "total_packing_cost",
   "cs_commission", "delivery_status", "finance_status", "settled_date", "settlement_ref", "admin_code", "notes"
@@ -82,6 +83,10 @@ async function buildOrderRow(input, existing = null) {
     aggregator: fin.aggregator,
     courier: merged.courier || null,
     resi_number: merged.resi_number || null,
+    mengantar_order_id: merged.mengantar_order_id || null,
+    tracking_status_raw: merged.tracking_status_raw || null,
+    delivered_at: merged.delivered_at || null,
+    tracking_updated_at: merged.tracking_updated_at || null,
     items_summary: fin.items_summary,
     items_json: fin.resolved_items,
     total_weight_kg: fin.total_weight_kg,
@@ -124,6 +129,16 @@ async function createOrder(input, actor) {
     `Tambah pesanan ${row.external_order_id} [${row.channel_code}] Rp${Number(row.gross_amount).toLocaleString("id-ID")}`,
     { kemasan_varian: input.kemasan_varian || "auto" });
   await replaceOrderItems(saved.id, row.items_json);
+  // Auto-catchup from permanent cod_unmatched_shipments if Mengantar webhook arrived before CS input
+  if (!input._skipAutoCatchup) {
+    try {
+      const { autoCatchupOrderFromUnmatched } = require("./codWebhookService");
+      const catchup = await autoCatchupOrderFromUnmatched(saved, actor);
+      if (catchup?.updatedOrder) return catchup.updatedOrder;
+    } catch (e) {
+      console.warn("[OrderAutoCatchup]", e.message);
+    }
+  }
   return saved;
 }
 

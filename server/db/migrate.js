@@ -1,4 +1,4 @@
-﻿const fs = require("fs");
+const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
@@ -64,6 +64,18 @@ const DEFAULT_SETTINGS = {
     shopee_enabled: true,
     tiktok_enabled: true,
     shopee_cpas_enabled: false
+  },
+  cod_webhook_config: {
+    delivered_settlement_mode: "WAITING_SETTLEMENT",
+    update_shipping_and_fee: true,
+    auto_create_rts_loss: true,
+    match_window_days: 45,
+    aging_warn_min_days: 8,
+    aging_macet_gt_days: 14,
+    stale_tracking_gt_days: 5,
+    max_log_rows: 1000,
+    retention_days: 14,
+    skip_duplicate_noop_logs: true
   },
   wa_manual_presets: {
     images: [
@@ -155,6 +167,13 @@ async function migrateAndSeed() {
   try {
     // Tanggal asli dari file batch upload marketplace (tanggal live/rekap memakai order_date = hari upload)
     await query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS source_order_date DATE`);
+    await query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS mengantar_order_id VARCHAR(100)`);
+    await query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS tracking_status_raw VARCHAR(80)`);
+    await query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMPTZ`);
+    await query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS tracking_updated_at TIMESTAMPTZ`);
+    await query(`CREATE INDEX IF NOT EXISTS idx_orders_wa ON orders(customer_wa)`);
+    await query(`CREATE INDEX IF NOT EXISTS idx_orders_resi ON orders(resi_number)`);
+    await query(`CREATE INDEX IF NOT EXISTS idx_orders_mengantar_id ON orders(mengantar_order_id)`);
   } catch (_) {}
   // Pastikan 1 order maksimal memiliki 1 baris returns_rts (K3: cegah double-counting loss RTS)
   try {

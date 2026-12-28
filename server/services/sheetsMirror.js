@@ -18,7 +18,8 @@ const TAB_SCHEMAS = {
     "platform_or_cod_fee", "other_deductions", "estimated_net_payout",
     "actual_net_payout", "total_hpp_product", "total_hpp_bonus", "total_packing_cost",
     "cs_commission", "delivery_status", "finance_status", "settled_date",
-    "settlement_ref", "admin_code", "notes", "updated_at"
+    "settlement_ref", "admin_code", "notes", "updated_at",
+    "resi_number", "mengantar_order_id", "tracking_status_raw", "delivered_at", "tracking_updated_at"
   ],
   ad_spends: [
     "id", "spend_date", "end_date", "platform", "target_channel", "placement_detail",
@@ -45,6 +46,12 @@ const TAB_SCHEMAS = {
     "id", "effective_date", "changed_fields", "hpp_per_kg", "hpp_500g",
     "hpp_250g", "hpp_100g", "total_batch_cost", "yield_kg", "processing_cost",
     "resolved_prices", "notes", "admin_code", "updated_at"
+  ],
+  cod_unmatched_shipments: [
+    "id", "source", "external_order_id", "resi_number", "courier", "receiver_name",
+    "normalized_wa", "cod_amount", "shipping_price", "estimated_price",
+    "raw_status", "mapped_status", "resolution_status", "resolved_order_ext_id",
+    "hit_count", "last_seen_at", "updated_at"
   ],
   pnl_summary_backup: [
     "generated_at", "period_label", "accounting_mode", "channel",
@@ -377,6 +384,7 @@ async function fullResyncAllToSheets(pnlSummaryData = null) {
     { tab: "opex_ledger", sql: "SELECT * FROM opex_expenses ORDER BY expense_date DESC, created_at DESC" },
     { tab: "products_sku", sql: "SELECT * FROM products_sku ORDER BY sku_code ASC" },
     { tab: "ingredient_hpp_logs", sql: "SELECT * FROM ingredient_hpp_logs ORDER BY effective_date DESC" },
+    { tab: "cod_unmatched_shipments", sql: "SELECT * FROM cod_unmatched_shipments ORDER BY last_seen_at DESC" },
     { tab: "audit_logs", sql: "SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 1000" }
   ];
 

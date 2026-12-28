@@ -157,6 +157,8 @@ function buildMetaDashboardPayload(table, saved, actor, extra = {}) {
         berat: Number(saved.weight_kg || 0),
         lost_omzet: Number(saved.lost_gross_omzet || 0),
         keterangan: saved.notes || "",
+        id_pemesanan: saved.external_order_id || "",
+        channel_code: saved.channel_code || "",
         id: saved.id,
         order_id: saved.order_id || null
       }

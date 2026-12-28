@@ -19,7 +19,7 @@
         <button class="tab ${finTab === "verify" ? "active" : ""}" data-t="verify">✅ Verifikasi Transfer WA</button>
         <button class="tab ${finTab === "rts" ? "active" : ""}" data-t="rts">📦 Paket Return (RTS)</button>
         <button class="tab ${finTab === "opex" ? "active" : ""}" data-t="opex">🧾 Buku Kas OPEX</button>
-        <button class="tab ${finTab === "aging" ? "active" : ""}" data-t="aging">⏳ Piutang COD <span class="badge b-est" style="margin-left:4px;font-size:9px">Soon</span></button>
+        <button class="tab ${finTab === "aging" ? "active" : ""}" data-t="aging">⏳ Piutang COD</button>
       </div>
       <div id="finBody"></div>`;
     $$("#finTabs .tab", root).forEach((b) => b.onclick = () => { finTab = b.dataset.t; ODA.views.finance(root); });
@@ -28,32 +28,588 @@
     else if (finTab === "verify") await renderVerifyTransfer(body);
     else if (finTab === "rts") await renderRtsCrud(body);
     else if (finTab === "opex") await renderOpexCrud(body);
-    else if (finTab === "aging") renderAgingComingSoon(body);
+    else if (finTab === "aging") await renderPiutangCod(body);
   };
 
-  function renderAgingComingSoon(body) {
+  let codSubTab = "receivables"; // receivables | unmatched | logs
+  let codStatusFilter = "UNSETTLED";
+  let codCourierFilter = "ALL";
+  let codSearchText = "";
+  let unmatchedFilter = "OPEN";
+  let logFilter = "ALL";
+
+  async function renderPiutangCod(body) {
+    const data = await api(`/finance/cod-receivables?status=${encodeURIComponent(codStatusFilter)}&courier=${encodeURIComponent(codCourierFilter)}&search=${encodeURIComponent(codSearchText)}`);
+    const { kpi, rows, unmatchedOpenCount, logStats, config, mengantarConfigured, webhookSecretValue } = data;
+    const webhookBase = `${window.location.origin}/api/webhooks/cod-status`;
+    const webhookUrl = webhookSecretValue ? `${webhookBase}?secret=${webhookSecretValue}` : webhookBase;
+
+    const warnMin = Number(config.aging_warn_min_days ?? 8);
+    const macetGt = Number(config.aging_macet_gt_days ?? 14);
+    const staleGt = Number(config.stale_tracking_gt_days ?? 5);
+    const isAutoSettle = config.delivered_settlement_mode === "AUTO_SETTLE";
+
+    const statusBadge = (s) => {
+      if (s === "DELIVERED") return `<span class="badge b-settled">DELIVERED</span>`;
+      if (s === "RTS") return `<span class="badge b-rts">RTS</span>`;
+      return `<span class="badge b-est">${esc(s || "ON GOING")}</span>`;
+    };
+    const agingBadge = (d, finStatus, delivStatus, staleDays, isStale) => {
+      if (finStatus === "SETTLED") return `<span class="badge b-settled">CAIR</span>`;
+      if (delivStatus !== "DELIVERED") {
+        return isStale
+          ? `<span class="badge b-rts" title="Resi belum ada update > ${staleGt} hari">⏱️ ${staleDays} hr macet</span>`
+          : `<span class="hint">${d} hr</span>`;
+      }
+      if (d > macetGt) return `<span class="badge b-rts">🚨 ${d} hr</span>`;
+      if (d >= warnMin) return `<span class="badge b-est">⚠️ ${d} hr</span>`;
+      return `<span class="badge b-ch">${d} hr</span>`;
+    };
+
     body.innerHTML = `
-      <div class="card coming-soon-card anim-pop">
-        <div class="coming-soon-badge">🚀 COMING SOON · INTEGRASI WEBHOOK MASUK n8n</div>
-        <h2 class="display" style="margin:0 0 10px;font-size:21px">⏳ Monitoring Piutang COD &amp; Umur Pencairan (Aging Report)</h2>
-        <p class="hint" style="max-width:640px;margin:0 auto 18px;font-size:13px;line-height:1.6">
-          Fitur ini sedang disiapkan untuk menerima <b>Webhook Masuk dari n8n</b> secara otomatis — memperbarui status pelanggan yang paketnya <b>Berhasil Terkirim (DELIVERED)</b> maupun <b>Return (RTS)</b> langsung ke PostgreSQL &amp; Google Sheets, sekaligus memantau umur pencairan COD (&gt;7 hari / &gt;14 hari belum cair).
-        </p>
-        <div class="grid g-3" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;max-width:780px;margin:0 auto;text-align:left">
-          <div class="card panel" style="padding:14px">
-            <div class="kpi-label">1. Auto-Sync Status n8n</div>
-            <div class="hint">n8n mengirim update status resi (<code>DELIVERED</code> / <code>RTS</code>) langsung ke endpoint API website.</div>
-          </div>
-          <div class="card panel" style="padding:14px">
-            <div class="kpi-label">2. Deteksi COD Macet</div>
-            <div class="hint">Otomatis menandai paket <code>DELIVERED</code> yang &gt;7 atau &gt;14 hari belum masuk pencairan (<code>SETTLED</code>).</div>
-          </div>
-          <div class="card panel" style="padding:14px">
-            <div class="kpi-label">3. Kerugian RTS Otomatis</div>
-            <div class="hint">Paket berstatus <code>RTS</code> dari n8n langsung masuk antrian evaluasi kerugian riil tanpa input manual.</div>
+      <div class="card panel" style="margin-bottom:14px">
+        <div class="section-title" style="margin-top:0;flex-wrap:wrap;gap:8px">
+          <span>⏳ Piutang COD, Integrasi Mengantar &amp; Penerima Webhook (24/7)</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn btn-secondary" id="btnSimWebhook" style="padding:6px 11px;font-size:12px">🧪 Simulasi Webhook</button>
+            <button class="btn btn-primary" id="btnSyncMengantar" style="padding:6px 12px;font-size:12px">🔄 Tarik API Mengantar</button>
+            <button class="btn btn-secondary" id="btnCodSettings" style="padding:6px 11px;font-size:12px">⚙️ Pengaturan COD &amp; Disk</button>
           </div>
         </div>
+
+        <div class="cod-webhook-bar">
+          <div style="flex:1;min-width:260px">
+            <div class="hint" style="font-size:11px;margin-bottom:4px">
+              <b>Endpoint Penerima Webhook Masuk (n8n / Mengantar)</b> · Aktif 24 jam walau Anda logout · Cocokkan otomatis via <b>No. WhatsApp / Resi / Order ID</b>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center">
+              <input id="codWebhookUrlBox" class="mono" readonly value="${esc(webhookUrl)}" style="font-size:11.5px;padding:7px 10px" />
+              <button class="btn btn-secondary" id="btnCopyWebhookUrl" style="white-space:nowrap;padding:7px 11px;font-size:12px">📋 Copy URL</button>
+            </div>
+          </div>
+          <div class="cod-active-mode-card ${isAutoSettle ? "mode-auto" : "mode-wait"}" id="btnQuickOpenModeSettings" title="Klik untuk mengubah Mode di Pengaturan COD & Disk">
+            <div class="cod-mode-pill-row">
+              <span class="badge ${isAutoSettle ? "b-settled" : "b-est"}">${isAutoSettle ? "⚡ MODE 2 AKTIF" : "⏳ MODE 1 AKTIF"}</span>
+              <span class="hint" style="font-size:10.5px;text-decoration:underline">Ubah di Pengaturan</span>
+            </div>
+            <div style="font-size:12.5px;font-weight:700;margin-top:4px">${isAutoSettle ? "Otomatis Langsung Cair (SETTLED)" : "Masuk Piutang COD (Tunggu Klik Cair)"}</div>
+            <div class="hint" style="font-size:10.5px;margin-top:2px">${isAutoSettle ? "Status DELIVERED langsung mengunci dana cair." : "Status DELIVERED menunggu rekonsiliasi / klik Cair."}</div>
+          </div>
+        </div>
+
+        <div class="hint" style="font-size:11px;margin-top:8px;display:flex;gap:14px;flex-wrap:wrap">
+          <span>API Mengantar: <b>${mengantarConfigured ? "✅ Terhubung" : "⚠️ Belum diisi"}</b></span>
+          <span>Update Ongkir &amp; Fee COD: <b>${config.update_shipping_and_fee ? "ON" : "OFF"}</b></span>
+          <span>Auto-RTS Loss: <b>${config.auto_create_rts_loss ? "ON" : "OFF"}</b></span>
+          <span>Batas Hari: <b>Umur ${warnMin}–${macetGt} hr · Macet &gt; ${macetGt} hr · Tidak Update &gt; ${staleGt} hr</b></span>
+          <span>Kuota Log Disk: <b>${logStats.count} / ${logStats.maxRows} baris</b> (Retensi ${logStats.retentionDays} hari)</span>
+        </div>
+      </div>
+
+      <div class="kpi-grid cod-kpi-grid" style="margin-bottom:14px">
+        <div class="card kpi clickable ${codStatusFilter === "UNSETTLED" ? "kpi-active" : ""}" data-kpi-filter="UNSETTLED">
+          <div class="kpi-label">💰 Total Piutang COD Belum Cair</div>
+          <div class="kpi-val">${rp(kpi.totalUnsettledAmount)}</div>
+          <div class="kpi-sub">${kpi.totalUnsettledCount} paket aktif</div>
+        </div>
+        <div class="card kpi clickable ${codStatusFilter === "ON_GOING" ? "kpi-active" : ""}" data-kpi-filter="ON_GOING">
+          <div class="kpi-label">🚚 Dalam Pengiriman (ON GOING)</div>
+          <div class="kpi-val">${rp(kpi.onGoingAmount)}</div>
+          <div class="kpi-sub">${kpi.onGoingCount} paket di kurir</div>
+        </div>
+        <div class="card kpi clickable ${codStatusFilter === "STALE_TRACKING" ? "kpi-active" : ""}" data-kpi-filter="STALE_TRACKING">
+          <div class="kpi-label">⏱️ Tidak Update &gt; ${staleGt} Hari</div>
+          <div class="kpi-val" style="color:${kpi.staleTrackingCount > 0 ? "var(--coral)" : "inherit"}">${kpi.staleTrackingCount} paket</div>
+          <div class="kpi-sub">${rp(kpi.staleTrackingAmount)} resi stagnan</div>
+        </div>
+        <div class="card kpi clickable ${codStatusFilter === "DELIVERED_UNSETTLED" ? "kpi-active" : ""}" data-kpi-filter="DELIVERED_UNSETTLED">
+          <div class="kpi-label">📦 Terkirim Belum Cair</div>
+          <div class="kpi-val" style="color:var(--mint)">${rp(kpi.deliveredUnsettledAmount)}</div>
+          <div class="kpi-sub">${kpi.deliveredUnsettledCount} paket DELIVERED</div>
+        </div>
+        <div class="card kpi clickable ${codStatusFilter === "AGING_WARN" || codStatusFilter === "AGING_8_14" ? "kpi-active" : ""}" data-kpi-filter="AGING_WARN">
+          <div class="kpi-label">⚠️ Umur ${warnMin}–${macetGt} Hari</div>
+          <div class="kpi-val" style="color:var(--gold)">${kpi.agingWarnCount} paket</div>
+          <div class="kpi-sub">Perlu follow-up ekspedisi</div>
+        </div>
+        <div class="card kpi clickable ${codStatusFilter === "AGING_OVERDUE" || codStatusFilter === "AGING_15_PLUS" ? "kpi-active" : ""}" data-kpi-filter="AGING_OVERDUE">
+          <div class="kpi-label">🚨 Macet &gt; ${macetGt} Hari</div>
+          <div class="kpi-val" style="color:var(--coral)">${rp(kpi.agingOverdueAmount)}</div>
+          <div class="kpi-sub">${kpi.agingOverdueCount} paket tertahan</div>
+        </div>
+      </div>
+
+      <div class="op-pill-tabs" id="codSubTabs" style="margin-bottom:12px">
+        <button class="tab ${codSubTab === "receivables" ? "active" : ""}" data-st="receivables">⏳ Daftar Piutang COD &amp; Aging (${rows.length})</button>
+        <button class="tab ${codSubTab === "unmatched" ? "active" : ""}" data-st="unmatched">⚠️ Paket Belum Ada di Website ${unmatchedOpenCount > 0 ? `<span class="badge b-rts" style="margin-left:4px">${unmatchedOpenCount}</span>` : ""}</button>
+        <button class="tab ${codSubTab === "logs" ? "active" : ""}" data-st="logs">📡 Log Webhook (${logStats.count})</button>
+      </div>
+
+      <div id="codSubBody"></div>
+    `;
+
+    $("#btnCopyWebhookUrl", body).onclick = () => {
+      navigator.clipboard?.writeText(webhookUrl);
+      toast("URL Webhook masuk disalin! Tempel ke node HTTP Request di n8n.");
+    };
+
+    $$("[data-kpi-filter]", body).forEach((k) => {
+      k.onclick = () => {
+        codSubTab = "receivables";
+        codStatusFilter = k.dataset.kpiFilter;
+        renderPiutangCod(body);
+      };
+    });
+
+    $$("#codSubTabs .tab", body).forEach((b) => {
+      b.onclick = () => { codSubTab = b.dataset.st; renderPiutangCod(body); };
+    });
+
+    const openCodSettingsModal = () => {
+      const genSecret = () => Array.from(crypto.getRandomValues(new Uint8Array(16))).map((x) => x.toString(16).padStart(2, "0")).join("");
+      let selectedMode = config.delivered_settlement_mode === "AUTO_SETTLE" ? "AUTO_SETTLE" : "WAITING_SETTLEMENT";
+      openModal("⚙️ Pengaturan Piutang COD, Mode Pencairan & Disk", `
+        <div class="form-grid" id="codCfgForm">
+          <div class="full">
+            <label style="margin-bottom:6px;display:block">Pilih Mode Akuntansi saat Status Paket <b>DELIVERED</b></label>
+            <div class="cod-mode-switch-grid">
+              <div class="cod-mode-card ${selectedMode === "WAITING_SETTLEMENT" ? "active" : ""}" data-pick-mode="WAITING_SETTLEMENT">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                  <b>⏳ Mode 1 (Default)</b>
+                  <span class="badge ${selectedMode === "WAITING_SETTLEMENT" ? "b-est" : ""}" data-mode-tag="WAITING_SETTLEMENT">${selectedMode === "WAITING_SETTLEMENT" ? "✔ AKTIF" : "Pilih"}</span>
+                </div>
+                <div class="hint" style="font-size:11px;margin-top:4px">Masuk daftar <b>Piutang COD</b> (status <code>ESTIMATED</code>) sampai direkonsiliasi / diklik <b>Cair</b>.</div>
+              </div>
+              <div class="cod-mode-card ${selectedMode === "AUTO_SETTLE" ? "active" : ""}" data-pick-mode="AUTO_SETTLE">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                  <b>⚡ Mode 2 (Auto-Settle)</b>
+                  <span class="badge ${selectedMode === "AUTO_SETTLE" ? "b-settled" : ""}" data-mode-tag="AUTO_SETTLE">${selectedMode === "AUTO_SETTLE" ? "✔ AKTIF" : "Pilih"}</span>
+                </div>
+                <div class="hint" style="font-size:11px;margin-top:4px">Begitu status kurir <b>DELIVERED</b>, otomatis langsung dianggap <b>Cair (SETTLED)</b>.</div>
+              </div>
+            </div>
+            <input type="hidden" name="delivered_settlement_mode" id="inpDeliveredMode" value="${selectedMode}" />
+          </div>
+
+          <div class="full" style="border-top:1px solid var(--border);padding-top:10px;margin-top:2px"><b>⏱️ Batas Hari Monitoring Piutang &amp; Resi Stagnan</b></div>
+          <div><label>Mulai Umur Peringatan (Hari)</label><input name="aging_warn_min_days" type="number" min="1" max="90" value="${warnMin}" /><div class="hint" style="font-size:10.5px">Default: 8 (menjadi rentang ${warnMin}–${macetGt} hr)</div></div>
+          <div><label>Batas Macet &gt; (Hari)</label><input name="aging_macet_gt_days" type="number" min="2" max="180" value="${macetGt}" /><div class="hint" style="font-size:10.5px">Default: 14 (Macet &gt; ${macetGt} hari)</div></div>
+          <div><label>Tidak Update Resi &gt; (Hari)</label><input name="stale_tracking_gt_days" type="number" min="1" max="90" value="${staleGt}" /><div class="hint" style="font-size:10.5px">Default: 5 (ON GOING tanpa update &gt; ${staleGt} hr)</div></div>
+          <div><label>Rentang Hari Pencocokan WA (hari)</label><input name="match_window_days" type="number" min="7" max="180" value="${config.match_window_days || 45}" /></div>
+
+          <div class="full" style="border-top:1px solid var(--border);padding-top:10px;margin-top:2px"><b>🔗 Kredensial API Mengantar &amp; Keamanan Webhook</b></div>
+          <div class="full"><label>MENGANTAR API KEY ${mengantarConfigured ? "(✔ Tersimpan)" : "(Belum diisi)"}</label><input name="mengantarApiKey" type="password" placeholder="Kosongkan jika tidak ingin mengubah API Key Mengantar..." /></div>
+          <div class="full">
+            <label>Secret Token Webhook Masuk (Opsional — Keamanan 24/7)</label>
+            <div style="display:flex;gap:6px">
+              <input name="webhookInboundSecret" id="inpCodSecret" value="${esc(webhookSecretValue || "")}" placeholder="Kosongkan atau klik Generate Token" />
+              <button type="button" class="btn btn-secondary" id="btnGenSecret">🔑 Generate</button>
+            </div>
+          </div>
+          <div class="full"><label class="conn-check"><input type="checkbox" name="update_shipping_and_fee" ${config.update_shipping_and_fee ? "checked" : ""} /><span>Otomatis update Ongkir (<code>price</code>) &amp; Fee COD (<code>estimatedPrice - price</code>) dari Mengantar</span></label></div>
+          <div class="full"><label class="conn-check"><input type="checkbox" name="auto_create_rts_loss" ${config.auto_create_rts_loss ? "checked" : ""} /><span>Otomatis tandai order VOID &amp; buat catatan kerugian RTS saat status RTS</span></label></div>
+          <div class="full" style="border-top:1px solid var(--border);padding-top:10px;margin-top:4px"><b>🛡️ Pengaman Disk Server (Khusus Tabel Log Teknis — Tidak Menghapus Paket Belum Terdaftar)</b></div>
+          <div><label>Batas Maksimal Baris Log</label><input name="max_log_rows" type="number" min="100" max="10000" value="${config.max_log_rows || 1000}" /></div>
+          <div><label>Retensi Umur Log (Hari)</label><input name="retention_days" type="number" min="1" max="90" value="${config.retention_days || 14}" /></div>
+          <div class="full"><label class="conn-check"><input type="checkbox" name="skip_duplicate_noop_logs" ${config.skip_duplicate_noop_logs ? "checked" : ""} /><span>Gabungkan log duplikat berulang (No-Op / Unmatched sama) ke 1 baris dengan <code>repeat_count</code></span></label></div>
+        </div>`, [
+        { label: "Batal", cls: "btn-secondary", onClick: closeModal },
+        { label: "💾 Simpan Pengaturan", onClick: (btn) => withBtn(btn, async () => {
+          const v = readForm($("#codCfgForm"));
+          await api("/finance/cod-config", { method: "PUT", body: v });
+          toast("Pengaturan Piutang COD, Batas Hari & Pengaman Disk tersimpan.");
+          closeModal();
+          await renderPiutangCod(body);
+        }) }
+      ]);
+      const mb = $("#modalBody");
+      $("#btnGenSecret", mb).onclick = () => { $("#inpCodSecret", mb).value = genSecret(); };
+      $$("[data-pick-mode]", mb).forEach((card) => {
+        card.onclick = () => {
+          selectedMode = card.dataset.pickMode;
+          $("#inpDeliveredMode", mb).value = selectedMode;
+          $$("[data-pick-mode]", mb).forEach((c) => {
+            const isSel = c.dataset.pickMode === selectedMode;
+            c.classList.toggle("active", isSel);
+            const tag = $("[data-mode-tag]", c);
+            if (tag) {
+              tag.textContent = isSel ? "✔ AKTIF" : "Pilih";
+              tag.className = `badge ${isSel ? (selectedMode === "AUTO_SETTLE" ? "b-settled" : "b-est") : ""}`;
+            }
+          });
+        };
+      });
+    };
+    $("#btnCodSettings", body).onclick = openCodSettingsModal;
+    $("#btnQuickOpenModeSettings", body).onclick = openCodSettingsModal;
+
+    $("#btnSyncMengantar", body).onclick = () => {
+      openModal("🔄 Tarik & Sinkronisasi Order dari API Mengantar", `
+        <p class="hint" style="margin-top:0">Mengambil daftar order langsung dari <code>api-public.mengantar.com</code> memakai pagination cursor, lalu mencocokkan via Resi, Order ID, atau Nomor WhatsApp.</p>
+        <div class="form-grid" id="mengantarSyncForm">
+          <div><label>Dari Tanggal (WIB)</label><input type="date" name="since" value="${state.since}" /></div>
+          <div><label>Sampai Tanggal (WIB)</label><input type="date" name="until" value="${state.until}" /></div>
+          <div><label>Filter Kurir</label><select name="courier">
+            <option value="ALL">Semua Kurir</option>
+            <option value="JT">J&amp;T (JT)</option>
+            <option value="JNE">JNE</option>
+            <option value="spx">SPX</option>
+            <option value="iDexpress">iDexpress</option>
+            <option value="SiCepat">SiCepat</option>
+            <option value="Sap">SAP</option>
+            <option value="anteraja">AnterAja</option>
+            <option value="lion">Lion Parcel</option>
+            <option value="pos">POS Indonesia</option>
+          </select></div>
+          <div><label>Jenis Pembayaran</label><select name="cod"><option value="COD">Hanya COD</option><option value="ALL">Semua (COD &amp; Non-COD)</option></select></div>
+          <div class="full"><label>Filter Status</label><select name="status">
+            <option value="ALL">Semua Status</option>
+            <option value="DELIVERED">DELIVERED</option>
+            <option value="RTS">RTS</option>
+            <option value="DELIVERED_PENDING,RTS">DELIVERED_PENDING &amp; RTS</option>
+          </select></div>
+        </div>`, [
+        { label: "Batal", cls: "btn-secondary", onClick: closeModal },
+        { label: "🚀 Tarik & Sinkronkan Sekarang", onClick: (btn) => withBtn(btn, async () => {
+          const r = await api("/finance/mengantar/sync", { method: "POST", body: readForm($("#mengantarSyncForm")) });
+          toast(`Sync Mengantar selesai: ${r.total} order dibaca · ${r.matchedUpdated} diupdate · ${r.matchedNoop} sama · ${r.unmatched} belum ada di web.`);
+          closeModal();
+          await renderPiutangCod(body);
+        }) }
+      ]);
+    };
+
+    $("#btnSimWebhook", body).onclick = () => {
+      const sampleJson = JSON.stringify({
+        ORDER_ID: "261110KQ7M2D",
+        cnote_no: "JJ6000001911",
+        courier: "JT",
+        status: "DELIVERED",
+        RECEIVER_NAME: "Budi Santoso",
+        RECEIVER_PHONE: "081234567890",
+        RECEIVER_ADDR1: "Jalan Melati No. 5",
+        RECEIVER_CITY: "JAKARTA SELATAN",
+        COD_AMOUNT: 142000,
+        GOODS_AMOUNT: 142000,
+        price: 12000,
+        estimatedPrice: 16260,
+        WEIGHT: 1,
+        GOODS_DESC: "2x Pedas Sedang 500g",
+        createdAt: new Date().toISOString(),
+        lastStatusChange: new Date().toISOString()
+      }, null, 2);
+      openModal("🧪 Simulasi Test Webhook Masuk", `
+        <p class="hint" style="margin-top:0">Uji pencocokan nomor WhatsApp tanpa menunggu kiriman dari n8n. Ganti <code>RECEIVER_PHONE</code> &amp; <code>status</code> (<code>ON DELIVERY</code>, <code>DELIVERED</code>, <code>RTS</code>) lalu klik Jalankan.</p>
+        <textarea id="simPayloadBox" class="mono" style="width:100%;min-height:260px;font-size:12px">${esc(sampleJson)}</textarea>
+      `, [
+        { label: "Batal", cls: "btn-secondary", onClick: closeModal },
+        { label: "▶️ Jalankan Simulasi", onClick: (btn) => withBtn(btn, async () => {
+          const parsed = JSON.parse($("#simPayloadBox", $("#modalBody")).value);
+          const r = await api("/finance/webhook-logs/simulate", { method: "POST", body: parsed });
+          toast(`Simulasi selesai: ${r.matchedUpdated} diupdate · ${r.matchedNoop} no-op · ${r.unmatched} belum ada di web.`);
+          closeModal();
+          await renderPiutangCod(body);
+        }) }
+      ]);
+    };
+
+    const subBody = $("#codSubBody", body);
+    if (codSubTab === "receivables") {
+      renderCodReceivablesTable(subBody, body, rows, statusBadge, agingBadge, { warnMin, macetGt, staleGt });
+    } else if (codSubTab === "unmatched") {
+      await renderCodUnmatchedTab(subBody, body, statusBadge);
+    } else {
+      await renderCodWebhookLogsTab(subBody, body, config);
+    }
+  }
+
+  function renderCodReceivablesTable(subBody, parentBody, rows, statusBadge, agingBadge, thresholds = {}) {
+    const { warnMin = 8, macetGt = 14, staleGt = 5 } = thresholds;
+    const couriers = [...new Set(rows.map((r) => r.courier).filter(Boolean))];
+    subBody.innerHTML = `
+      <div class="card panel">
+        <div class="filter-row" style="margin-bottom:12px">
+          <select id="codFStatus" style="max-width:240px">
+            <option value="UNSETTLED" ${codStatusFilter === "UNSETTLED" ? "selected" : ""}>Semua Belum Cair (ESTIMATED)</option>
+            <option value="DELIVERED_UNSETTLED" ${codStatusFilter === "DELIVERED_UNSETTLED" ? "selected" : ""}>Sudah DELIVERED Belum Cair</option>
+            <option value="ON_GOING" ${codStatusFilter === "ON_GOING" ? "selected" : ""}>Dalam Pengiriman (ON GOING)</option>
+            <option value="STALE_TRACKING" ${codStatusFilter === "STALE_TRACKING" ? "selected" : ""}>Resi Tidak Update &gt; ${staleGt} Hari</option>
+            <option value="AGING_WARN" ${codStatusFilter === "AGING_WARN" || codStatusFilter === "AGING_8_14" ? "selected" : ""}>Umur ${warnMin}–${macetGt} Hari</option>
+            <option value="AGING_OVERDUE" ${codStatusFilter === "AGING_OVERDUE" || codStatusFilter === "AGING_15_PLUS" ? "selected" : ""}>Macet &gt; ${macetGt} Hari</option>
+            <option value="SETTLED" ${codStatusFilter === "SETTLED" ? "selected" : ""}>Sudah Cair (SETTLED)</option>
+            <option value="ALL" ${codStatusFilter === "ALL" ? "selected" : ""}>Semua Order COD</option>
+          </select>
+          <select id="codFCourier" style="max-width:160px">
+            <option value="ALL">Semua Kurir</option>
+            ${couriers.map((c) => `<option value="${esc(c)}" ${codCourierFilter === c ? "selected" : ""}>${esc(c)}</option>`).join("")}
+          </select>
+          <input id="codFSearch" placeholder="Cari nama, WA (628...), resi, ID order..." value="${esc(codSearchText)}" style="flex:1;min-width:200px" />
+          <button class="btn btn-secondary" id="btnCodFilter">🔍 Terapkan</button>
+          <button class="btn btn-primary" id="btnBulkSettle" style="display:none">✅ Cairkan Terpilih (<span id="bulkCnt">0</span>)</button>
+        </div>
+
+        <div class="table-wrap"><table>
+          <thead><tr>
+            <th style="width:28px"><input type="checkbox" id="chkAllCod" /></th>
+            <th>Tanggal</th><th>Pelanggan &amp; WA</th><th>Resi / Kurir</th>
+            <th class="r">Nominal COD</th><th class="r">Ongkir + Fee</th><th class="r">Est. Cair</th>
+            <th>Umur</th><th>Status</th><th>Aksi</th>
+          </tr></thead>
+          <tbody>${rows.map((o) => `<tr>
+            <td>${o.finance_status !== "SETTLED" ? `<input type="checkbox" class="chkCodRow" value="${o.id}" />` : ""}</td>
+            <td><b>${fmtDate(o.order_date)}</b>${o.delivered_at ? `<div class="hint" style="font-size:10.5px">Tiba: ${fmtDate(o.delivered_at)}</div>` : ""}</td>
+            <td class="wrap"><b>${esc(o.customer_name)}</b><div class="hint mono" style="font-size:11px">${esc(o.customer_wa || "—")} · ${esc(o.external_order_id)}</div></td>
+            <td class="wrap"><span class="mono" style="font-size:11.5px">${esc(o.resi_number || "—")}</span><div class="hint">${esc(o.courier || o.aggregator || "—")} ${o.tracking_status_raw ? `· ${esc(o.tracking_status_raw)}` : ""}</div></td>
+            <td class="r">${rp(o.gross_amount)}</td>
+            <td class="r hint">${rp(Number(o.shipping_cost || 0) + Number(o.platform_or_cod_fee || 0))}</td>
+            <td class="r"><b>${rp(o.finance_status === "SETTLED" && o.actual_net_payout !== null ? o.actual_net_payout : o.estimated_net_payout)}</b></td>
+            <td>${agingBadge(o.aging_days, o.finance_status, o.delivery_status, o.stale_days, o.is_stale)}</td>
+            <td>${statusBadge(o.delivery_status)}</td>
+            <td><div class="row-actions">
+              ${o.finance_status !== "SETTLED" ? `<button class="btn btn-primary" style="padding:4px 9px;font-size:11px" data-settle-one="${o.id}">✅ Cair</button>` : `<span class="hint" style="font-size:11px">${fmtDate(o.settled_date)}</span>`}
+              ${(o.mengantar_order_id || o.resi_number) ? `<button class="icon-btn" title="Lacak Kurir &amp; Bukti Foto Mengantar" data-track-order="${esc(o.mengantar_order_id || "")}" data-track-resi="${esc(o.resi_number || "")}">🚚</button>` : ""}
+            </div></td>
+          </tr>`).join("") || `<tr><td colspan="10" style="text-align:center;padding:26px" class="hint">Tidak ada data Piutang COD pada filter ini.</td></tr>`}</tbody>
+        </table></div>
       </div>`;
+
+    const applyFilter = () => {
+      codStatusFilter = $("#codFStatus", subBody).value;
+      codCourierFilter = $("#codFCourier", subBody).value;
+      codSearchText = $("#codFSearch", subBody).value.trim();
+      renderPiutangCod(parentBody);
+    };
+    $("#btnCodFilter", subBody).onclick = applyFilter;
+    $("#codFStatus", subBody).onchange = applyFilter;
+    $("#codFCourier", subBody).onchange = applyFilter;
+    $("#codFSearch", subBody).onkeydown = (e) => { if (e.key === "Enter") applyFilter(); };
+
+    const updateBulkBtn = () => {
+      const checked = $$(".chkCodRow:checked", subBody).map((c) => c.value);
+      const btn = $("#btnBulkSettle", subBody);
+      $("#bulkCnt", subBody).textContent = checked.length;
+      btn.style.display = checked.length > 0 ? "inline-flex" : "none";
+      return checked;
+    };
+    $("#chkAllCod", subBody).onchange = (e) => {
+      $$(".chkCodRow", subBody).forEach((c) => { c.checked = e.target.checked; });
+      updateBulkBtn();
+    };
+    $$(".chkCodRow", subBody).forEach((c) => { c.onchange = updateBulkBtn; });
+
+    $("#btnBulkSettle", subBody).onclick = (e) => withBtn(e.currentTarget, async () => {
+      const ids = updateBulkBtn();
+      if (!ids.length) return;
+      const r = await api("/finance/cod-settle", { method: "POST", body: { orderIds: ids, settled_date: today(), settlement_ref: "Pencairan COD Massal" } });
+      toast(`${r.settledCount} pesanan COD berhasil ditandai Cair (SETTLED).`);
+      await renderPiutangCod(parentBody);
+    });
+
+    const rowMap = Object.fromEntries(rows.map((r) => [r.id, r]));
+    $$("[data-settle-one]", subBody).forEach((b) => {
+      b.onclick = () => {
+        const o = rowMap[b.dataset.settleOne];
+        openModal(`✅ Tandai Cair COD — ${o.customer_name}`, `
+          <div class="form-grid" id="settleOneForm">
+            <div><label>Dana Cair Aktual (Rp)</label><input type="number" name="actual_net_payout" value="${Math.round(Number(o.estimated_net_payout || 0))}" /></div>
+            <div><label>Tanggal Cair</label><input type="date" name="settled_date" value="${today()}" /></div>
+            <div class="full"><label>Referensi Mutasi / Batch</label><input name="settlement_ref" value="Pencairan COD Mengantar" /></div>
+          </div>`, [
+          { label: "Batal", cls: "btn-secondary", onClick: closeModal },
+          { label: "✅ Simpan Cair (SETTLED)", onClick: (btn) => withBtn(btn, async () => {
+            const v = readForm($("#settleOneForm"));
+            await api("/finance/cod-settle", { method: "POST", body: { orderId: o.id, ...v } });
+            toast(`COD ${o.external_order_id} ditandai SETTLED.`);
+            closeModal();
+            await renderPiutangCod(parentBody);
+          }) }
+        ]);
+      };
+    });
+
+    $$("[data-track-order]", subBody).forEach((b) => {
+      b.onclick = () => withBtn(b, async () => {
+        const oid = b.dataset.trackOrder;
+        const resi = b.dataset.trackResi;
+        const qs = oid ? `order_id=${encodeURIComponent(oid)}` : `tracking_id=${encodeURIComponent(resi)}`;
+        const { order: m } = await api(`/finance/mengantar/track?${qs}`);
+        if (!m) return toast("Order tidak ditemukan di Mengantar.");
+        const proofs = (m.proofHistory || []).map((p) => `
+          <div style="margin-bottom:8px">
+            <div class="hint">${esc(p.status)} · ${esc(p.date || "")}</div>
+            ${p.photo ? `<a href="${esc(p.photo)}" target="_blank" rel="noopener"><img src="${esc(p.photo)}" style="max-width:220px;border-radius:8px;border:1px solid var(--border);margin-top:4px" /></a>` : ""}
+          </div>`).join("");
+        const hist = (m.history || []).slice().reverse().map((hItem) => `
+          <div class="track-step">
+            <div class="track-dot"></div>
+            <div><b>${esc(hItem.date || "")}</b> ${hItem.code ? `<span class="badge b-ch">${esc(hItem.code)}</span>` : ""}<div class="hint">${esc(hItem.desc || "")} ${hItem.location ? `(${esc(hItem.location)})` : ""}</div></div>
+          </div>`).join("");
+        openModal(`🚚 Tracking Live Mengantar — ${esc(m.cnote_no || m.ORDER_ID)}`, `
+          <div class="hint" style="margin-bottom:10px">Kurir: <b>${esc(m.courier || "—")}</b> · Status: <b>${esc(m.status || "—")}</b> · Penerima: <b>${esc(m.RECEIVER_NAME || "—")}</b></div>
+          ${proofs ? `<div style="margin-bottom:12px"><b>📸 Bukti Pengiriman:</b>${proofs}</div>` : ""}
+          <div style="max-height:300px;overflow-y:auto">${hist || `<div class="hint">Belum ada riwayat scan kurir.</div>`}</div>
+        `, [{ label: "Tutup", cls: "btn-secondary", onClick: closeModal }]);
+      });
+    });
+  }
+
+  async function renderCodUnmatchedTab(subBody, parentBody, statusBadge) {
+    const { rows } = await api(`/finance/unmatched-shipments?status=${encodeURIComponent(unmatchedFilter)}`);
+    subBody.innerHTML = `
+      <div class="card panel">
+        <div class="success-box" style="margin-bottom:12px;font-size:12px">
+          🛡️ <b>Tabel Permanen Terpisah dari Log Webhook:</b> Data paket di sini <b>TIDAK PERNAH ikut terhapus</b> saat Log Webhook dibersihkan, dan otomatis terhubung jika CS menyusul menginput order dengan nomor WA yang sama.
+        </div>
+        <div class="filter-row" style="margin-bottom:12px">
+          <select id="unmFilter" style="max-width:220px">
+            <option value="OPEN" ${unmatchedFilter === "OPEN" ? "selected" : ""}>Belum Terhubung (OPEN)</option>
+            <option value="RESOLVED" ${unmatchedFilter === "RESOLVED" ? "selected" : ""}>Sudah Terselesaikan (RESOLVED)</option>
+            <option value="IGNORED" ${unmatchedFilter === "IGNORED" ? "selected" : ""}>Diabaikan (IGNORED)</option>
+            <option value="ALL" ${unmatchedFilter === "ALL" ? "selected" : ""}>Semua</option>
+          </select>
+          <button class="btn btn-primary" id="btnRematchAll">🔄 Cocokkan Ulang Semua</button>
+        </div>
+
+        <div class="table-wrap"><table>
+          <thead><tr>
+            <th>Update Terakhir</th><th>Penerima &amp; WA</th><th>Resi / Order ID Mengantar</th>
+            <th class="r">COD / Barang</th><th class="r">Ongkir / Est.</th><th>Status</th><th>Solusi Cepat</th>
+          </tr></thead>
+          <tbody>${rows.map((u) => `<tr>
+            <td>${new Date(u.last_seen_at).toLocaleString("id-ID")}<div class="hint" style="font-size:10.5px">${esc(u.source)} · ${u.hit_count}x update</div></td>
+            <td class="wrap"><b>${esc(u.receiver_name || "—")}</b><div class="mono hint" style="font-size:11px">${esc(u.normalized_wa || u.raw_phone || "—")}</div><div class="hint" style="font-size:10.5px">${esc((u.goods_desc || "").slice(0, 60))}</div></td>
+            <td class="wrap"><span class="mono" style="font-size:11.5px">${esc(u.resi_number || "—")}</span><div class="hint">${esc(u.courier || "—")} · ${esc(u.external_order_id || "—")}</div></td>
+            <td class="r"><b>${rp(u.cod_amount || u.goods_amount)}</b></td>
+            <td class="r hint">${rp(u.shipping_price)}<div style="font-size:10.5px">Est: ${rp(u.estimated_price)}</div></td>
+            <td>${statusBadge(u.mapped_status)}<div class="hint" style="font-size:10.5px">${esc(u.raw_status)}</div></td>
+            <td>${u.resolution_status === "OPEN" ? `<div class="row-actions" style="flex-wrap:wrap;gap:4px">
+              <button class="btn btn-primary" style="padding:4px 8px;font-size:11px" data-unm-create="${u.id}">➕ Buat Order</button>
+              <button class="btn btn-secondary" style="padding:4px 8px;font-size:11px" data-unm-link="${u.id}">🔗 Hubungkan</button>
+              <button class="icon-btn" title="Abaikan" data-unm-ignore="${u.id}">🙈</button>
+            </div>` : `<span class="badge ${u.resolution_status === "RESOLVED" ? "b-settled" : "b-est"}">${esc(u.resolution_status)} ${u.resolved_order_ext_id ? `(${esc(u.resolved_order_ext_id)})` : ""}</span>`}</td>
+          </tr>`).join("") || `<tr><td colspan="7" style="text-align:center;padding:26px" class="hint">Tidak ada paket pada antrean ini. Semua data sudah cocok!</td></tr>`}</tbody>
+        </table></div>
+      </div>`;
+
+    $("#unmFilter", subBody).onchange = (e) => { unmatchedFilter = e.target.value; renderPiutangCod(parentBody); };
+    $("#btnRematchAll", subBody).onclick = (e) => withBtn(e.currentTarget, async () => {
+      const r = await api("/finance/unmatched-shipments/rematch", { method: "POST" });
+      toast(`Dipindai ${r.scanned} paket · ${r.matched} berhasil dicocokkan ke order website.`);
+      await renderPiutangCod(parentBody);
+    });
+
+    $$("[data-unm-create]", subBody).forEach((b) => {
+      b.onclick = () => withBtn(b, async () => {
+        const r = await api(`/finance/unmatched-shipments/${b.dataset.unmCreate}/create-order`, { method: "POST" });
+        toast(`Order ${r.order.external_order_id} berhasil dibuat 1-klik dari data Mengantar.`);
+        await renderPiutangCod(parentBody);
+      });
+    });
+
+    $$("[data-unm-ignore]", subBody).forEach((b) => {
+      b.onclick = () => withBtn(b, async () => {
+        await api(`/finance/unmatched-shipments/${b.dataset.unmIgnore}/ignore`, { method: "POST" });
+        toast("Paket ditandai IGNORED.");
+        await renderPiutangCod(parentBody);
+      });
+    });
+
+    $$("[data-unm-link]", subBody).forEach((b) => {
+      b.onclick = async () => {
+        const unmId = b.dataset.unmLink;
+        const { orders } = await api(`/orders?since=2020-01-01&until=${today()}&channel=ALL`);
+        openModal("🔗 Hubungkan Paket ke Order Existing", `
+          <p class="hint" style="margin-top:0">Pilih pesanan di website jika nomor HP penerima berbeda dengan nomor WA chat CS. Setelah terhubung, resi &amp; Order ID akan terkunci untuk update selanjutnya.</p>
+          <input id="linkSearchBox" placeholder="Ketik nama pelanggan / no WA / ID order..." style="margin-bottom:10px" />
+          <div id="linkOrderList" style="max-height:280px;overflow-y:auto;display:flex;flex-direction:column;gap:6px"></div>
+        `, [{ label: "Batal", cls: "btn-secondary", onClick: closeModal }]);
+
+        const modalBody = $("#modalBody");
+        const drawList = (q = "") => {
+          const ql = q.toLowerCase();
+          const list = orders.filter((o) =>
+            !ql || String(o.customer_name || "").toLowerCase().includes(ql) || String(o.customer_wa || "").includes(ql) || String(o.external_order_id || "").toLowerCase().includes(ql)
+          ).slice(0, 30);
+          $("#linkOrderList", modalBody).innerHTML = list.map((o) => `
+            <div class="card panel" style="padding:9px 12px;display:flex;justify-content:space-between;align-items:center;gap:8px">
+              <div><b>${esc(o.customer_name)}</b> <span class="mono hint">${esc(o.customer_wa || "")}</span><div class="hint" style="font-size:11px">${fmtDate(o.order_date)} · ${esc(o.external_order_id)} · ${rp(o.gross_amount)}</div></div>
+              <button class="btn btn-primary" style="padding:5px 10px;font-size:11.5px" data-pick-order="${o.id}">Pilih</button>
+            </div>`).join("") || `<div class="hint">Order tidak ditemukan.</div>`;
+          $$("[data-pick-order]", modalBody).forEach((pb) => {
+            pb.onclick = () => withBtn(pb, async () => {
+              await api(`/finance/unmatched-shipments/${unmId}/link-order`, { method: "POST", body: { order_id: pb.dataset.pickOrder } });
+              toast("Paket berhasil dihubungkan ke pesanan.");
+              closeModal();
+              await renderPiutangCod(parentBody);
+            });
+          });
+        };
+        drawList();
+        $("#linkSearchBox", modalBody).oninput = (e) => drawList(e.target.value);
+      };
+    });
+  }
+
+  async function renderCodWebhookLogsTab(subBody, parentBody, config) {
+    const { rows, stats } = await api(`/finance/webhook-logs?status=${encodeURIComponent(logFilter)}`);
+    const badgeFor = (s) => {
+      if (s === "MATCHED_UPDATED") return `<span class="badge b-settled">COCOK &amp; UPDATE</span>`;
+      if (s === "MATCHED_NOOP") return `<span class="badge b-ch">SAMA (NO-OP)</span>`;
+      if (s === "UNMATCHED") return `<span class="badge b-est">BELUM ADA DI WEB</span>`;
+      return `<span class="badge b-rts">ERROR</span>`;
+    };
+    subBody.innerHTML = `
+      <div class="card panel">
+        <div class="filter-row" style="justify-content:space-between;margin-bottom:12px">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <select id="logFilterSel" style="max-width:220px">
+              <option value="ALL" ${logFilter === "ALL" ? "selected" : ""}>Semua Log</option>
+              <option value="MATCHED_UPDATED" ${logFilter === "MATCHED_UPDATED" ? "selected" : ""}>Cocok &amp; Update</option>
+              <option value="MATCHED_NOOP" ${logFilter === "MATCHED_NOOP" ? "selected" : ""}>Sama (No-Op)</option>
+              <option value="UNMATCHED" ${logFilter === "UNMATCHED" ? "selected" : ""}>Belum Ada di Web</option>
+              <option value="ERROR" ${logFilter === "ERROR" ? "selected" : ""}>Error</option>
+            </select>
+            <span class="hint" style="font-size:12px">📊 Disk Log: <b>${stats.count} / ${stats.maxRows} baris</b> (~${stats.approxKb} KB) · Retensi <b>${stats.retentionDays} hari</b></span>
+          </div>
+          <div style="display:flex;gap:6px">
+            <button class="btn btn-secondary" id="btnCleanOldLogs" style="font-size:12px">🧹 Bersihkan Log Lama</button>
+            <button class="btn btn-secondary" id="btnClearAllLogs" style="font-size:12px;color:var(--coral)">🗑️ Kosongkan Log</button>
+          </div>
+        </div>
+
+        <div class="table-wrap"><table>
+          <thead><tr><th>Waktu</th><th>Sumber</th><th>Penerima &amp; WA</th><th>Resi / Status</th><th>Hasil</th><th>Ringkasan</th><th>JSON</th></tr></thead>
+          <tbody>${rows.map((l) => `<tr>
+            <td style="white-space:nowrap">${new Date(l.received_at).toLocaleString("id-ID")}</td>
+            <td><span class="badge b-ch">${esc(l.source)}</span></td>
+            <td class="wrap"><b>${esc(l.receiver_name || "—")}</b><div class="mono hint" style="font-size:11px">${esc(l.normalized_wa || l.raw_phone || "—")}</div></td>
+            <td class="wrap"><span class="mono" style="font-size:11px">${esc(l.resi_number || l.external_order_id || "—")}</span><div class="hint">${esc(l.courier || "—")} · ${esc(l.raw_status || "—")}</div></td>
+            <td>${badgeFor(l.process_status)} ${l.repeat_count > 1 ? `<span class="badge b-est" title="Digabung otomatis oleh pengaman disk">×${l.repeat_count}</span>` : ""}</td>
+            <td class="wrap" style="font-size:12px">${esc(l.summary || "—")}</td>
+            <td><button class="icon-btn" data-log-json="${l.id}">🔍</button></td>
+          </tr>`).join("") || `<tr><td colspan="7" style="text-align:center;padding:26px" class="hint">Belum ada log webhook masuk.</td></tr>`}</tbody>
+        </table></div>
+      </div>`;
+
+    $("#logFilterSel", subBody).onchange = (e) => { logFilter = e.target.value; renderPiutangCod(parentBody); };
+    $("#btnCleanOldLogs", subBody).onclick = (e) => withBtn(e.currentTarget, async () => {
+      const r = await api("/finance/webhook-logs/cleanup", { method: "POST", body: {} });
+      toast(`Pembersihan selesai: ${r.deletedByAge || 0} log lama + ${r.trimmedByQuota || 0} log melebihi kuota dihapus. Paket Belum Terdaftar tetap aman.`);
+      await renderPiutangCod(parentBody);
+    });
+    $("#btnClearAllLogs", subBody).onclick = () => confirmDialog("Kosongkan semua log teknis webhook? (Tenang: daftar 'Paket Belum Ada di Website' TIDAK ikut terhapus)", async () => {
+      await api("/finance/webhook-logs/cleanup", { method: "POST", body: { clearAll: true } });
+      toast("Log teknis webhook dikosongkan.");
+      await renderPiutangCod(parentBody);
+    });
+
+    const logMap = Object.fromEntries(rows.map((r) => [r.id, r]));
+    $$("[data-log-json]", subBody).forEach((b) => {
+      b.onclick = () => {
+        const l = logMap[b.dataset.logJson];
+        openModal("🔍 Detail Payload Webhook", `<pre class="mono" style="max-height:380px;overflow:auto;font-size:11.5px;background:var(--bg);padding:12px;border-radius:10px">${esc(JSON.stringify(l.raw_payload || {}, null, 2))}</pre>`, [{ label: "Tutup", cls: "btn-secondary", onClick: closeModal }]);
+      };
+    });
   }
 
   function renderSettlement(body) {
@@ -1587,6 +2143,28 @@
           </div>
           <div class="conn-foot">
             <button class="btn btn-primary" data-save-integ="wahaCredForm">💾 Simpan Kredensial WAHA</button>
+          </div>
+        </div>
+
+        <!-- 5. MENGANTAR PUBLIC API & WEBHOOK MASUK -->
+        <div class="card conn-card" style="border-top:3px solid #FF9F1C">
+          <div class="conn-head">
+            <span class="conn-title">🚚 Mengantar API &amp; Webhook Masuk</span>
+            <span class="badge ${ig.mengantarConfigured ? "b-settled" : "b-est"}">${ig.mengantarConfigured ? "✔ API Key Aktif" : "Opsional"}</span>
+          </div>
+          <p class="conn-desc">Dipakai oleh menu <b>Piutang COD</b> untuk menarik data resi langsung dari <code>api-public.mengantar.com</code> dan mengamankan webhook masuk 24/7.</p>
+          <div id="mengantarCredForm" class="conn-body">
+            <div>
+              <label>Mengantar Public API Key</label>
+              <input name="mengantarApiKey" type="password" placeholder="API Key Check order status..." />
+            </div>
+            <div>
+              <label>Secret Token Webhook Masuk ${ig.inboundWebhookSecretConfigured ? "· ✔ Aktif" : ""}</label>
+              <input name="webhookInboundSecret" type="password" placeholder="Token rahasia opsional untuk ?secret=..." />
+            </div>
+          </div>
+          <div class="conn-foot">
+            <button class="btn btn-primary" data-save-integ="mengantarCredForm">💾 Simpan Kredensial Mengantar</button>
           </div>
         </div>
       </div>`;

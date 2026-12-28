@@ -60,6 +60,10 @@ CREATE TABLE IF NOT EXISTS orders (
     aggregator VARCHAR(50),
     courier VARCHAR(50),
     resi_number VARCHAR(100),
+    mengantar_order_id VARCHAR(100),
+    tracking_status_raw VARCHAR(80),
+    delivered_at TIMESTAMPTZ,
+    tracking_updated_at TIMESTAMPTZ,
     items_summary TEXT,
     items_json JSONB,
     total_weight_kg NUMERIC(10,3) NOT NULL DEFAULT 0,
@@ -88,6 +92,9 @@ CREATE INDEX IF NOT EXISTS idx_orders_date ON orders(order_date);
 CREATE INDEX IF NOT EXISTS idx_orders_settled_date ON orders(settled_date);
 CREATE INDEX IF NOT EXISTS idx_orders_channel ON orders(parent_channel, channel_code);
 CREATE INDEX IF NOT EXISTS idx_orders_finance_status ON orders(finance_status);
+CREATE INDEX IF NOT EXISTS idx_orders_wa ON orders(customer_wa);
+CREATE INDEX IF NOT EXISTS idx_orders_resi ON orders(resi_number);
+CREATE INDEX IF NOT EXISTS idx_orders_mengantar_id ON orders(mengantar_order_id);
 
 CREATE TABLE IF NOT EXISTS order_items (
     id UUID PRIMARY KEY,
@@ -212,3 +219,69 @@ CREATE TABLE IF NOT EXISTS ingredient_hpp_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_ingredient_hpp_date ON ingredient_hpp_logs(effective_date DESC);
+
+CREATE TABLE IF NOT EXISTS cod_unmatched_shipments (
+    id UUID PRIMARY KEY,
+    source VARCHAR(40) NOT NULL DEFAULT 'MENGANTAR',
+    external_order_id VARCHAR(100),
+    resi_number VARCHAR(100),
+    courier VARCHAR(50),
+    service_code VARCHAR(30),
+    receiver_name VARCHAR(150),
+    raw_phone VARCHAR(60),
+    normalized_wa VARCHAR(40),
+    receiver_address TEXT,
+    goods_desc TEXT,
+    weight_kg NUMERIC(10,3) NOT NULL DEFAULT 0,
+    cod_amount NUMERIC(15,2) NOT NULL DEFAULT 0,
+    goods_amount NUMERIC(15,2) NOT NULL DEFAULT 0,
+    shipping_price NUMERIC(15,2) NOT NULL DEFAULT 0,
+    estimated_price NUMERIC(15,2) NOT NULL DEFAULT 0,
+    raw_status VARCHAR(80),
+    mapped_status VARCHAR(30) NOT NULL DEFAULT 'ON_GOING', -- ON_GOING, DELIVERED, RTS
+    order_created_at TIMESTAMPTZ,
+    last_status_change TIMESTAMPTZ,
+    resolution_status VARCHAR(20) NOT NULL DEFAULT 'OPEN', -- OPEN, RESOLVED, IGNORED
+    resolved_order_id UUID REFERENCES orders(id) ON DELETE SET NULL,
+    resolved_order_ext_id VARCHAR(100),
+    resolved_at TIMESTAMPTZ,
+    resolved_by VARCHAR(60),
+    hit_count INTEGER NOT NULL DEFAULT 1,
+    raw_payload JSONB,
+    first_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_unmatched_status ON cod_unmatched_shipments(resolution_status, last_seen_at DESC);
+CREATE INDEX IF NOT EXISTS idx_unmatched_wa ON cod_unmatched_shipments(normalized_wa);
+CREATE INDEX IF NOT EXISTS idx_unmatched_resi ON cod_unmatched_shipments(resi_number);
+CREATE INDEX IF NOT EXISTS idx_unmatched_ext ON cod_unmatched_shipments(external_order_id);
+
+CREATE TABLE IF NOT EXISTS webhook_logs (
+    id UUID PRIMARY KEY,
+    received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    source VARCHAR(40) NOT NULL DEFAULT 'N8N_WEBHOOK',
+    external_order_id VARCHAR(100),
+    resi_number VARCHAR(100),
+    courier VARCHAR(50),
+    receiver_name VARCHAR(150),
+    raw_phone VARCHAR(60),
+    normalized_wa VARCHAR(40),
+    raw_status VARCHAR(80),
+    mapped_status VARCHAR(30),
+    cod_amount NUMERIC(15,2) NOT NULL DEFAULT 0,
+    shipping_price NUMERIC(15,2) NOT NULL DEFAULT 0,
+    estimated_price NUMERIC(15,2) NOT NULL DEFAULT 0,
+    matched_order_id UUID,
+    matched_order_ext_id VARCHAR(100),
+    match_method VARCHAR(40),
+    process_status VARCHAR(30) NOT NULL, -- MATCHED_UPDATED, MATCHED_NOOP, UNMATCHED, ERROR
+    repeat_count INTEGER NOT NULL DEFAULT 1,
+    summary TEXT,
+    raw_payload JSONB
+);
+
+CREATE INDEX IF NOT EXISTS idx_webhook_logs_received ON webhook_logs(received_at DESC);
+CREATE INDEX IF NOT EXISTS idx_webhook_logs_status ON webhook_logs(process_status, received_at DESC);
+CREATE INDEX IF NOT EXISTS idx_webhook_logs_wa ON webhook_logs(normalized_wa);

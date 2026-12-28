@@ -691,3 +691,23 @@ td.sheet-cell:hover .spend-prompt,td.sheet-cell:focus .spend-prompt{border-style
   .calc-item.highlight b{font-size:16px}
 }
 
+/* --- Piutang COD, Webhook Receiver & Tracking Timeline --- */
+.cod-webhook-bar{display:flex;gap:14px;flex-wrap:wrap;align-items:stretch;background:var(--bg);padding:12px;border-radius:12px;border:1px solid var(--border)}
+.cod-active-mode-card{min-width:265px;max-width:340px;padding:10px 13px;border-radius:10px;border:1px solid var(--border);background:var(--card);cursor:pointer;transition:border-color .16s ease,transform .16s ease}
+.cod-active-mode-card:hover{border-color:var(--accent);transform:translateY(-1px)}
+.cod-active-mode-card.mode-wait{border-left:4px solid var(--gold)}
+.cod-active-mode-card.mode-auto{border-left:4px solid var(--mint)}
+.cod-mode-pill-row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.cod-mode-switch-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.cod-mode-card{padding:11px 13px;border-radius:10px;border:1.5px solid var(--border);background:var(--bg);cursor:pointer;transition:all .16s ease}
+.cod-mode-card:hover{border-color:var(--accent)}
+.cod-mode-card.active{border-color:var(--accent);background:rgba(99,102,241,.08);box-shadow:0 0 0 2px rgba(99,102,241,.16)}
+@media(max-width:600px){.cod-mode-switch-grid{grid-template-columns:1fr}}
+.cod-kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px}
+.kpi.clickable{cursor:pointer;transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease}
+.kpi.clickable:hover{transform:translateY(-2px);border-color:var(--accent)}
+.kpi.kpi-active{border-color:var(--accent);box-shadow:0 0 0 2px rgba(99,102,241,.22)}
+.track-step{display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px dashed var(--border)}
+.track-dot{width:9px;height:9px;border-radius:50%;background:var(--accent);margin-top:5px;flex-shrink:0}
+
+
