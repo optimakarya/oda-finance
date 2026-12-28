@@ -713,6 +713,48 @@ async function run() {
       pnlCashMode.data.monthlyTargetProgress.actual,
       "monthlyTargetProgress.actual must stay consistent across order_date and settled_date modes"
     );
+
+    // Regression: editing an API_AUTO Meta ad row marks it MANUAL so reload auto-sync does not overwrite it
+    await resetTables();
+    const autoMap = new Map([["2026-12-23", { rawSpend: 50000, accountNames: new Set(["Acc1"]) }]]);
+    const syncInit = await upsertAggregatedDailyMetaMap({
+      dailyMap: autoMap,
+      cleanedIds: ["123"],
+      taxPct: 11,
+      actor: { username: "audit", role: "owner" }
+    });
+    assert.strictEqual(syncInit.syncedCount, 1);
+    const autoRow = (await query("SELECT * FROM ad_spends WHERE spend_date = '2026-12-23'")).rows[0];
+    assert.strictEqual(autoRow.source_type, "API_AUTO");
+
+    const editAutoRes = await req(`/ad-spends/${autoRow.id}`, {
+      method: "PUT",
+      cookie,
+      body: {
+        spend_date: "2026-12-23",
+        end_date: "2026-12-23",
+        platform: "META",
+        target_channel: "WHATSAPP",
+        raw_spend: 75000,
+        tax_pct: 11,
+        source_type: "API_AUTO"
+      }
+    });
+    assert.strictEqual(editAutoRes.status, 200);
+    assert.strictEqual(editAutoRes.data.row.source_type, "MANUAL", "Edited API_AUTO row must switch to MANUAL");
+    assert.strictEqual(Number(editAutoRes.data.row.raw_spend), 75000);
+
+    // Simulate reload auto-sync from Meta API (returns old 50000) -> must NOT overwrite 75000
+    const syncAfterEdit = await upsertAggregatedDailyMetaMap({
+      dailyMap: autoMap,
+      cleanedIds: ["123"],
+      taxPct: 11,
+      actor: { username: "audit", role: "owner" }
+    });
+    assert.strictEqual(syncAfterEdit.syncedCount, 0);
+    assert.deepStrictEqual(syncAfterEdit.skippedManualDates, ["2026-12-23"]);
+    const afterReloadRow = (await query("SELECT * FROM ad_spends WHERE id = $1", [autoRow.id])).rows[0];
+    assert.strictEqual(Number(afterReloadRow.raw_spend), 75000, "Reload auto-sync must not overwrite edited raw_spend");
     console.log("   ✔ T-S6, T-S7, T-R1, T-R2, T-R4 OK");
 
     console.log("\n✅ ALL P&L RECONCILIATION TESTS PASSED!");

@@ -430,7 +430,14 @@ router.put("/ad-spends/slot-config", requirePermission("ads"), wrap(async (req, 
 }));
 
 router.put("/ad-spends/:id", requirePermission("ads"), wrap(async (req, res) => {
+  const existing = (await query("SELECT * FROM ad_spends WHERE id = $1", [req.params.id])).rows[0];
+  if (!existing) return res.status(404).json({ error: "Data biaya iklan tidak ditemukan." });
   const row = await computeAdSpendRow(req.body || {});
+  // Jika baris hasil sinkronisasi otomatis (API_AUTO) diedit oleh user, ubah ke MANUAL
+  // agar auto-sync Meta saat reload halaman tidak menimpa perubahan user.
+  if (existing.source_type === "API_AUTO" && row.source_type === "API_AUTO") {
+    row.source_type = "MANUAL";
+  }
   await guardMetaDouble(row, req.params.id);
   res.json({ row: await updateRecord("ad_spends", req.params.id, row, req.user) });
 }));
