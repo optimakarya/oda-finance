@@ -69,6 +69,8 @@ const DEFAULT_SETTINGS = {
     delivered_settlement_mode: "WAITING_SETTLEMENT",
     update_shipping_and_fee: true,
     auto_create_rts_loss: true,
+    auto_fetch_mengantar_detail: true,
+    webhook_auth_mode: "FLEXIBLE",
     match_window_days: 45,
     aging_warn_min_days: 8,
     aging_macet_gt_days: 14,

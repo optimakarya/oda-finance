@@ -62,9 +62,10 @@
       }
       throw err;
     }
-    const { kpi, rows, unmatchedOpenCount, logStats, config, mengantarConfigured, webhookSecretValue } = data;
+    const { kpi, rows, unmatchedOpenCount, logStats, config, mengantarConfigured, mengantarWebhookSecretConfigured, webhookSecretValue } = data;
     const webhookBase = `${window.location.origin}/api/webhooks/cod-status`;
     const webhookUrl = webhookSecretValue ? `${webhookBase}?secret=${webhookSecretValue}` : webhookBase;
+    const mengantarWebhookUrl = `${window.location.origin}/webhook`;
 
     const warnMin = Number(config.aging_warn_min_days ?? 8);
     const macetGt = Number(config.aging_macet_gt_days ?? 14);
@@ -102,11 +103,18 @@
         <div class="cod-webhook-bar">
           <div style="flex:1;min-width:260px">
             <div class="hint" style="font-size:11px;margin-bottom:4px">
-              <b>Endpoint Penerima Webhook Masuk (n8n / Mengantar)</b> · Aktif 24 jam walau Anda logout · Cocokkan otomatis via <b>No. WhatsApp / Resi / Order ID</b>
+              <b>URL Webhook Langsung Mengantar</b> (mendukung <code>x-signature</code> &amp; <code>x-timestamp</code>, otomatis <code>GET ?order_id=...</code>)
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px">
+              <input id="codMengantarUrlBox" class="mono" readonly value="${esc(mengantarWebhookUrl)}" style="font-size:11.5px;padding:7px 10px" />
+              <button class="btn btn-secondary" id="btnCopyMengantarUrl" style="white-space:nowrap;padding:7px 11px;font-size:12px">📋 Copy Mengantar</button>
+            </div>
+            <div class="hint" style="font-size:11px;margin-bottom:4px">
+              <b>URL Webhook n8n</b> (menerima JSON lengkap / ringkas via token secret)
             </div>
             <div style="display:flex;gap:6px;align-items:center">
               <input id="codWebhookUrlBox" class="mono" readonly value="${esc(webhookUrl)}" style="font-size:11.5px;padding:7px 10px" />
-              <button class="btn btn-secondary" id="btnCopyWebhookUrl" style="white-space:nowrap;padding:7px 11px;font-size:12px">📋 Copy URL</button>
+              <button class="btn btn-secondary" id="btnCopyWebhookUrl" style="white-space:nowrap;padding:7px 11px;font-size:12px">📋 Copy n8n</button>
             </div>
           </div>
           <div class="cod-active-mode-card ${isAutoSettle ? "mode-auto" : "mode-wait"}" id="btnQuickOpenModeSettings" title="Klik untuk mengubah Mode di Pengaturan COD & Disk">
@@ -121,6 +129,8 @@
 
         <div class="hint" style="font-size:11px;margin-top:8px;display:flex;gap:14px;flex-wrap:wrap">
           <span>API Mengantar: <b>${mengantarConfigured ? "✅ Terhubung" : "⚠️ Belum diisi"}</b></span>
+          <span>Auto-GET Detail Mengantar: <b>${config.auto_fetch_mengantar_detail !== false ? "ON" : "OFF"}</b></span>
+          <span>Keamanan Webhook: <b>${config.webhook_auth_mode === "STRICT" ? "🔒 Ketat (Strict)" : "🔓 Fleksibel (Mengantar + n8n)"}</b></span>
           <span>Update Ongkir &amp; Fee COD: <b>${config.update_shipping_and_fee ? "ON" : "OFF"}</b></span>
           <span>Auto-RTS Loss: <b>${config.auto_create_rts_loss ? "ON" : "OFF"}</b></span>
           <span>Batas Hari: <b>Umur ${warnMin}–${macetGt} hr · Macet &gt; ${macetGt} hr · Tidak Update &gt; ${staleGt} hr</b></span>
@@ -170,9 +180,13 @@
       <div id="codSubBody"></div>
     `;
 
+    $("#btnCopyMengantarUrl", body).onclick = () => {
+      navigator.clipboard?.writeText(mengantarWebhookUrl);
+      toast("URL Webhook Langsung Mengantar disalin! Tempel di dashboard Mengantar.");
+    };
     $("#btnCopyWebhookUrl", body).onclick = () => {
       navigator.clipboard?.writeText(webhookUrl);
-      toast("URL Webhook masuk disalin! Tempel ke node HTTP Request di n8n.");
+      toast("URL Webhook n8n disalin! Tempel ke node HTTP Request di n8n.");
     };
 
     $$("[data-kpi-filter]", body).forEach((k) => {
@@ -221,13 +235,19 @@
 
           <div class="full" style="border-top:1px solid var(--border);padding-top:10px;margin-top:2px"><b>🔗 Kredensial API Mengantar &amp; Keamanan Webhook</b></div>
           <div class="full"><label>MENGANTAR API KEY ${mengantarConfigured ? "(✔ Tersimpan)" : "(Belum diisi)"}</label><input name="mengantarApiKey" type="password" placeholder="Kosongkan jika tidak ingin mengubah API Key Mengantar..." /></div>
+          <div><label>Mengantar Webhook Secret (<code>x-signature</code>) ${mengantarWebhookSecretConfigured ? "✔" : ""}</label><input name="mengantarWebhookSecret" type="password" placeholder="Webhook Secret dari dashboard Mengantar..." /></div>
+          <div><label>Mode Keamanan Webhook</label><select name="webhook_auth_mode">
+            <option value="FLEXIBLE" ${config.webhook_auth_mode !== "STRICT" ? "selected" : ""}>Fleksibel (Terima Mengantar &amp; n8n)</option>
+            <option value="STRICT" ${config.webhook_auth_mode === "STRICT" ? "selected" : ""}>Ketat / Strict (Wajib Signature / Token)</option>
+          </select></div>
           <div class="full">
-            <label>Secret Token Webhook Masuk (Opsional — Keamanan 24/7)</label>
+            <label>Secret Token Webhook n8n (Opsional — Keamanan 24/7)</label>
             <div style="display:flex;gap:6px">
               <input name="webhookInboundSecret" id="inpCodSecret" value="${esc(webhookSecretValue || "")}" placeholder="Kosongkan atau klik Generate Token" />
               <button type="button" class="btn btn-secondary" id="btnGenSecret">🔑 Generate</button>
             </div>
           </div>
+          <div class="full"><label class="conn-check"><input type="checkbox" name="auto_fetch_mengantar_detail" ${config.auto_fetch_mengantar_detail !== false ? "checked" : ""} /><span>Otomatis panggil <code>GET /order?order_id=...</code> ke Mengantar saat webhook hanya mengirim data ringkas</span></label></div>
           <div class="full"><label class="conn-check"><input type="checkbox" name="update_shipping_and_fee" ${config.update_shipping_and_fee ? "checked" : ""} /><span>Otomatis update Ongkir (<code>price</code>) &amp; Fee COD (<code>estimatedPrice - price</code>) dari Mengantar</span></label></div>
           <div class="full"><label class="conn-check"><input type="checkbox" name="auto_create_rts_loss" ${config.auto_create_rts_loss ? "checked" : ""} /><span>Otomatis tandai order VOID &amp; buat catatan kerugian RTS saat status RTS</span></label></div>
           <div class="full" style="border-top:1px solid var(--border);padding-top:10px;margin-top:4px"><b>🛡️ Pengaman Disk Server (Khusus Tabel Log Teknis — Tidak Menghapus Paket Belum Terdaftar)</b></div>
@@ -302,7 +322,7 @@
     };
 
     $("#btnSimWebhook", body).onclick = () => {
-      const sampleJson = JSON.stringify({
+      const sampleFull = {
         ORDER_ID: "261110KQ7M2D",
         cnote_no: "JJ6000001911",
         courier: "JT",
@@ -319,20 +339,32 @@
         GOODS_DESC: "2x Pedas Sedang 500g",
         createdAt: new Date().toISOString(),
         lastStatusChange: new Date().toISOString()
-      }, null, 2);
+      };
+      const sampleConcise = {
+        cnote_no: "JNE1234567890",
+        order_id: "261110HX4B6V",
+        courier: "JNE",
+        status_category: "DELIVERED"
+      };
       openModal("🧪 Simulasi Test Webhook Masuk", `
-        <p class="hint" style="margin-top:0">Uji pencocokan nomor WhatsApp tanpa menunggu kiriman dari n8n. Ganti <code>RECEIVER_PHONE</code> &amp; <code>status</code> (<code>ON DELIVERY</code>, <code>DELIVERED</code>, <code>RTS</code>) lalu klik Jalankan.</p>
-        <textarea id="simPayloadBox" class="mono" style="width:100%;min-height:260px;font-size:12px">${esc(sampleJson)}</textarea>
+        <p class="hint" style="margin-top:0">Pilih preset di bawah untuk menguji <b>Webhook Ringkas Mengantar</b> (otomatis GET detail via API Mengantar) atau <b>Payload Lengkap n8n</b>.</p>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+          <button type="button" class="link-chip" id="btnPresetConcise">⚡ Preset Ringkas Mengantar (order_id)</button>
+          <button type="button" class="link-chip" id="btnPresetFull">📦 Preset Lengkap n8n (RECEIVER_PHONE)</button>
+        </div>
+        <textarea id="simPayloadBox" class="mono" style="width:100%;min-height:240px;font-size:12px">${esc(JSON.stringify(sampleFull, null, 2))}</textarea>
       `, [
         { label: "Batal", cls: "btn-secondary", onClick: closeModal },
         { label: "▶️ Jalankan Simulasi", onClick: (btn) => withBtn(btn, async () => {
           const parsed = JSON.parse($("#simPayloadBox", $("#modalBody")).value);
           const r = await api("/finance/webhook-logs/simulate", { method: "POST", body: parsed });
-          toast(`Simulasi selesai: ${r.matchedUpdated} diupdate · ${r.matchedNoop} no-op · ${r.unmatched} belum ada di web.`);
+          toast(`Simulasi selesai: ${r.hydrated ? `${r.hydrated} Auto-GET Mengantar · ` : ""}${r.matchedUpdated} diupdate · ${r.matchedNoop} no-op · ${r.unmatched} belum ada di web.`);
           closeModal();
           await renderPiutangCod(body);
         }) }
       ]);
+      $("#btnPresetConcise", $("#modalBody")).onclick = () => { $("#simPayloadBox", $("#modalBody")).value = JSON.stringify(sampleConcise, null, 2); };
+      $("#btnPresetFull", $("#modalBody")).onclick = () => { $("#simPayloadBox", $("#modalBody")).value = JSON.stringify(sampleFull, null, 2); };
     };
 
     const subBody = $("#codSubBody", body);
@@ -460,11 +492,12 @@
           <div style="margin-bottom:8px">
             <div class="hint">${esc(p.status)} · ${esc(p.date || "")}</div>
             ${p.photo ? `<a href="${esc(p.photo)}" target="_blank" rel="noopener"><img src="${esc(p.photo)}" style="max-width:220px;border-radius:8px;border:1px solid var(--border);margin-top:4px" /></a>` : ""}
+            ${p.video ? `<div style="margin-top:4px"><a href="${esc(p.video)}" target="_blank" rel="noopener" class="link-chip">🎥 Buka Video Bukti</a></div>` : ""}
           </div>`).join("");
         const hist = (m.history || []).slice().reverse().map((hItem) => `
           <div class="track-step">
             <div class="track-dot"></div>
-            <div><b>${esc(hItem.date || "")}</b> ${hItem.code ? `<span class="badge b-ch">${esc(hItem.code)}</span>` : ""}<div class="hint">${esc(hItem.desc || "")} ${hItem.location ? `(${esc(hItem.location)})` : ""}</div></div>
+            <div><b>${esc(hItem.date || "")}</b> ${hItem.code ? `<span class="badge b-ch">${esc(hItem.code)}</span>` : ""}<div class="hint">${esc(hItem.desc || "")} ${hItem.location ? `(${esc(hItem.location)})` : ""}</div>${hItem.proofUrl ? `<div style="margin-top:4px"><a href="${esc(hItem.proofUrl)}" target="_blank" rel="noopener"><img src="${esc(hItem.proofUrl)}" style="max-width:190px;border-radius:8px;border:1px solid var(--border)" /></a></div>` : ""}</div>
           </div>`).join("");
         openModal(`🚚 Tracking Live Mengantar — ${esc(m.cnote_no || m.ORDER_ID)}`, `
           <div class="hint" style="margin-bottom:10px">Kurir: <b>${esc(m.courier || "—")}</b> · Status: <b>${esc(m.status || "—")}</b> · Penerima: <b>${esc(m.RECEIVER_NAME || "—")}</b></div>
@@ -2181,7 +2214,11 @@
               <input name="mengantarApiKey" type="password" placeholder="API Key Check order status..." />
             </div>
             <div>
-              <label>Secret Token Webhook Masuk ${ig.inboundWebhookSecretConfigured ? "· ✔ Aktif" : ""}</label>
+              <label>Mengantar Webhook Secret (<code>x-signature</code>) ${ig.mengantarWebhookSecretConfigured ? "· ✔ Aktif" : ""}</label>
+              <input name="mengantarWebhookSecret" type="password" placeholder="Webhook Secret dari dashboard Mengantar..." />
+            </div>
+            <div>
+              <label>Secret Token Webhook n8n ${ig.inboundWebhookSecretConfigured ? "· ✔ Aktif" : ""}</label>
               <input name="webhookInboundSecret" type="password" placeholder="Token rahasia opsional untuk ?secret=..." />
             </div>
           </div>

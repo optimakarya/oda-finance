@@ -4,11 +4,14 @@ const { createRecord } = require("./crud");
 const { enqueueMirror } = require("./sheetsMirror");
 const { getSettingsMap } = require("./profitService");
 const orderSvc = require("./orderService");
+const mengantar = require("./mengantarService");
 
 const DEFAULT_COD_CONFIG = {
   delivered_settlement_mode: "WAITING_SETTLEMENT", // WAITING_SETTLEMENT | AUTO_SETTLE
   update_shipping_and_fee: true,
   auto_create_rts_loss: true,
+  auto_fetch_mengantar_detail: true,
+  webhook_auth_mode: "FLEXIBLE", // FLEXIBLE | STRICT
   match_window_days: 45,
   aging_warn_min_days: 8,
   aging_macet_gt_days: 14,
@@ -78,8 +81,12 @@ function normalizeIncomingItem(item) {
   const resi = item.cnote_no || item.tracking_id || item.resi_number || item.resi || item.awb || null;
   const rawPhone = item.RECEIVER_PHONE || item.receiver_phone || item.whatsapp || item.customer_wa || item.phone || null;
   const normWa = orderSvc.normalizeWa(rawPhone);
-  const rawStatus = String(item.status || item.delivery_status || "").trim();
-  const mappedStatus = mapMengantarStatus(rawStatus);
+  const rawStatus = String(item.status || item.status_category || item.delivery_status || "").trim();
+  let mappedStatus = mapMengantarStatus(rawStatus);
+  if (mappedStatus === "ON_GOING" && item.status_category) {
+    const catMapped = mapMengantarStatus(item.status_category);
+    if (catMapped !== "ON_GOING") mappedStatus = catMapped;
+  }
 
   const addrParts = [
     item.RECEIVER_ADDR1,
@@ -250,10 +257,11 @@ async function applyMatchedOrderUpdate(order, norm, cfg, actor, source, matchMet
     );
   }
 
-  // Mode 2: AUTO_SETTLE on DELIVERED
+  // Mode 2: AUTO_SETTLE on DELIVERED (khusus pesanan COD; Transfer Bank tetap menunggu verifikasi mutasi)
   if (
     norm.mapped_status === "DELIVERED" &&
     cfg.delivered_settlement_mode === "AUTO_SETTLE" &&
+    String(saved.payment_method || "").toUpperCase() === "COD" &&
     saved.finance_status !== "SETTLED" &&
     saved.finance_status !== "VOID"
   ) {
@@ -314,7 +322,10 @@ async function applyMatchedOrderUpdate(order, norm, cfg, actor, source, matchMet
   const changedSomething =
     hasFinancialChanges ||
     rtsCreated ||
-    (norm.mapped_status === "DELIVERED" && cfg.delivered_settlement_mode === "AUTO_SETTLE" && order.finance_status !== "SETTLED");
+    (norm.mapped_status === "DELIVERED" &&
+      cfg.delivered_settlement_mode === "AUTO_SETTLE" &&
+      String(saved.payment_method || "").toUpperCase() === "COD" &&
+      order.finance_status !== "SETTLED");
 
   return {
     saved,
@@ -485,24 +496,37 @@ async function cleanupWebhookLogs(cfgOverride = null) {
 }
 
 /**
- * Main entry: process one or many incoming payloads (from n8n webhook or direct Mengantar API sync).
+ * Main entry: process one or many incoming payloads (from Mengantar direct webhook, n8n webhook, or direct Mengantar API sync).
  */
-async function processIncomingPayloads(body, { source = "N8N_WEBHOOK", actor = null } = {}) {
+async function processIncomingPayloads(body, { source = "N8N_WEBHOOK", actor = null, hydrateFn = null } = {}) {
   const items = extractPayloads(body);
   if (items.length === 0) {
     throw Object.assign(new Error("Payload kosong atau format JSON tidak dikenali."), { status: 400 });
   }
   const cfg = await getCodWebhookConfig();
   const sysActor = actor || { username: "webhook_system", role: "system" };
-  const stats = { total: items.length, matchedUpdated: 0, matchedNoop: 0, unmatched: 0, errors: 0, details: [] };
+  const stats = { total: items.length, hydrated: 0, matchedUpdated: 0, matchedNoop: 0, unmatched: 0, errors: 0, details: [] };
+  const doHydrate = hydrateFn || mengantar.hydrateWebhookItemFromMengantar;
 
   for (const rawItem of items) {
-    const norm = normalizeIncomingItem(rawItem);
+    let effectiveItem = rawItem;
+    let hydrated = false;
+    let hydrateWarning = null;
+    if (cfg.auto_fetch_mengantar_detail !== false && source !== "MENGANTAR_API") {
+      const hyd = await doHydrate(rawItem);
+      effectiveItem = hyd.item || rawItem;
+      hydrated = Boolean(hyd.hydrated);
+      hydrateWarning = hyd.warning || null;
+      if (hydrated) stats.hydrated += 1;
+    }
+
+    const norm = normalizeIncomingItem(effectiveItem);
     try {
       const { order, method } = await findMatchingOrder(norm, Number(cfg.match_window_days || 45));
       if (!order) {
         await upsertUnmatchedShipment(norm, source);
-        const summary = `Belum ada order cocok untuk WA ${norm.normalized_wa || norm.raw_phone || "—"} (${norm.receiver_name || norm.resi_number || "—"})`;
+        const hydNote = hydrated ? " [Auto-GET Mengantar]" : hydrateWarning ? ` [${hydrateWarning}]` : "";
+        const summary = `Belum ada order cocok untuk WA ${norm.normalized_wa || norm.raw_phone || "—"} (${norm.receiver_name || norm.resi_number || norm.external_order_id || "—"})${hydNote}`;
         await writeWebhookLogWithGuard({
           ...norm,
           source,
@@ -511,7 +535,7 @@ async function processIncomingPayloads(body, { source = "N8N_WEBHOOK", actor = n
           raw_payload: norm.slim_payload
         }, cfg);
         stats.unmatched += 1;
-        stats.details.push({ status: "UNMATCHED", wa: norm.normalized_wa, resi: norm.resi_number, summary });
+        stats.details.push({ status: "UNMATCHED", hydrated, wa: norm.normalized_wa, resi: norm.resi_number, summary });
         continue;
       }
 
@@ -519,6 +543,7 @@ async function processIncomingPayloads(body, { source = "N8N_WEBHOOK", actor = n
       if (applied.processStatus === "MATCHED_UPDATED") stats.matchedUpdated += 1;
       else stats.matchedNoop += 1;
 
+      const finalSummary = hydrated ? `${applied.summary} [Auto-GET Mengantar]` : applied.summary;
       await writeWebhookLogWithGuard({
         ...norm,
         source,
@@ -526,10 +551,10 @@ async function processIncomingPayloads(body, { source = "N8N_WEBHOOK", actor = n
         matched_order_ext_id: order.external_order_id,
         match_method: method,
         process_status: applied.processStatus,
-        summary: applied.summary,
+        summary: finalSummary,
         raw_payload: norm.slim_payload
       }, cfg);
-      stats.details.push({ status: applied.processStatus, orderId: order.external_order_id, method, summary: applied.summary });
+      stats.details.push({ status: applied.processStatus, hydrated, orderId: order.external_order_id, method, summary: finalSummary });
     } catch (err) {
       stats.errors += 1;
       await writeWebhookLogWithGuard({
@@ -539,7 +564,7 @@ async function processIncomingPayloads(body, { source = "N8N_WEBHOOK", actor = n
         summary: err.message,
         raw_payload: norm.slim_payload
       }, cfg).catch(() => {});
-      stats.details.push({ status: "ERROR", wa: norm.normalized_wa, summary: err.message });
+      stats.details.push({ status: "ERROR", hydrated, wa: norm.normalized_wa, summary: err.message });
     }
   }
 

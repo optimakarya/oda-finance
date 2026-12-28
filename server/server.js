@@ -13,7 +13,12 @@ async function createApp() {
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
 
-  app.use(express.json({ limit: "10mb" }));
+  app.use(express.json({
+    limit: "10mb",
+    verify: (req, res, buf) => {
+      req.rawBody = buf ? buf.toString("utf8") : "";
+    }
+  }));
   app.use(express.urlencoded({ extended: true }));
   app.use(cookieParser());
 
@@ -39,7 +44,10 @@ async function createApp() {
     });
   });
 
-  app.use("/api", require("./routes/api"));
+  const apiRouter = require("./routes/api");
+  app.post("/webhook", apiRouter.handleInboundCodWebhook);
+  app.post("/webhook/mengantar", apiRouter.handleInboundCodWebhook);
+  app.use("/api", apiRouter);
   app.use(express.static(path.resolve(__dirname, "../public"), {
     etag: true,
     maxAge: 0,

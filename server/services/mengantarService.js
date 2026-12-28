@@ -1,7 +1,8 @@
 /**
  * Mengantar Public API Client
  * Endpoint: GET https://api-public.mengantar.com/api/public/{API_KEY}/order
- * Uses cursor pagination (nextCursor), WIB plain dateRange, and single-order tracking lookup.
+ * Uses cursor pagination (nextCursor), WIB plain dateRange, single-order tracking lookup,
+ * and automatic webhook hydration (GET ?order_id=... / ?tracking_id=...).
  */
 
 const BASE_URL = "https://api-public.mengantar.com/api/public";
@@ -24,7 +25,8 @@ function assertApiKey() {
 async function fetchMengantarJson(url) {
   const res = await fetch(url, {
     method: "GET",
-    headers: { Accept: "application/json" }
+    headers: { Accept: "application/json" },
+    signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined
   });
   const text = await res.text();
   let json = null;
@@ -94,8 +96,71 @@ async function fetchMengantarOrderDetail({ orderId, trackingId } = {}) {
   return rows[0] || null;
 }
 
+/**
+ * Hydrate concise webhook payload ({ cnote_no, order_id, courier, status_category })
+ * by fetching full order data from Mengantar Public API (?order_id=... or ?tracking_id=...).
+ * Never throws: returns { item, hydrated, warning }.
+ */
+async function hydrateWebhookItemFromMengantar(rawItem) {
+  if (!rawItem || typeof rawItem !== "object") {
+    return { item: rawItem, hydrated: false, warning: null };
+  }
+  const hasDetail = Boolean(
+    rawItem.RECEIVER_PHONE || rawItem.receiver_phone || rawItem.whatsapp || rawItem.customer_wa || rawItem.phone
+  ) && (rawItem.price !== undefined || rawItem.COD_AMOUNT !== undefined || rawItem.GOODS_AMOUNT !== undefined);
+  if (hasDetail) {
+    return { item: rawItem, hydrated: false, warning: null };
+  }
+
+  const orderId = rawItem.ORDER_ID || rawItem.order_id || rawItem.mengantar_order_id || null;
+  const trackingId = rawItem.cnote_no || rawItem.tracking_id || rawItem.resi_number || null;
+  if (!orderId && !trackingId) {
+    return { item: rawItem, hydrated: false, warning: null };
+  }
+  if (!getMengantarApiKey()) {
+    return {
+      item: rawItem,
+      hydrated: false,
+      warning: "MENGANTAR_API_KEY belum diisi (Auto-GET detail order Mengantar dilewati)."
+    };
+  }
+
+  try {
+    const detail = await fetchMengantarOrderDetail({ orderId, trackingId });
+    if (!detail) {
+      return {
+        item: rawItem,
+        hydrated: false,
+        warning: `Order ${orderId || trackingId} tidak ditemukan saat GET API Mengantar.`
+      };
+    }
+    // Gabungkan data lengkap `data[0]` dari Mengantar API dengan event webhook terbaru
+    const merged = {
+      ...detail,
+      ...(rawItem.status_category && !detail.status ? { status: rawItem.status_category } : {}),
+      ...(rawItem.status_category ? { status_category: rawItem.status_category } : {}),
+      ...(rawItem.courier && !detail.courier ? { courier: rawItem.courier } : {}),
+      ...(rawItem.cnote_no && !detail.cnote_no ? { cnote_no: rawItem.cnote_no } : {}),
+      _webhook_event: {
+        order_id: orderId,
+        cnote_no: trackingId,
+        courier: rawItem.courier || null,
+        status_category: rawItem.status_category || rawItem.status || null
+      }
+    };
+    return { item: merged, hydrated: true, warning: null };
+  } catch (err) {
+    return {
+      item: rawItem,
+      hydrated: false,
+      warning: `Gagal GET API Mengantar (${err.message})`
+    };
+  }
+}
+
 module.exports = {
   getMengantarApiKey,
   fetchMengantarOrders,
-  fetchMengantarOrderDetail
+  fetchMengantarOrderDetail,
+  hydrateWebhookItemFromMengantar
 };

@@ -149,25 +149,65 @@ router.post("/auth/logout", (req, res) => {
 });
 
 // ============ PUBLIC: INBOUND WEBHOOK RECEIVER (24/7, TANPA COOKIE LOGIN) ============
-function verifyInboundWebhookSecret(req) {
-  const configured = (process.env.WEBHOOK_INBOUND_SECRET || "").trim();
-  if (!configured) return true; // Jika belum diatur, izinkan; disarankan tetap isi token di UI
+function safeEqualStr(a, b) {
+  if (!a || !b || a.length !== b.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+}
+
+function verifyMengantarSignature(req, secret) {
+  const sig = String(req.headers["x-signature"] || "").trim().toLowerCase();
+  if (!sig || !secret) return { provided: Boolean(sig), valid: false };
+  const ts = String(req.headers["x-timestamp"] || "").trim();
+  const rawBody = typeof req.rawBody === "string" ? req.rawBody : JSON.stringify(req.body || {});
+  const candidates = ts
+    ? [`${ts}.${rawBody}`, `${ts}${rawBody}`, `${ts}:${rawBody}`, rawBody]
+    : [rawBody];
+  for (const msg of candidates) {
+    const expected = crypto.createHmac("sha256", secret).update(msg).digest("hex").toLowerCase();
+    if (safeEqualStr(sig, expected)) return { provided: true, valid: true };
+  }
+  return { provided: true, valid: false };
+}
+
+async function verifyInboundWebhookAuth(req) {
+  const mengantarSecret = (process.env.MENGANTAR_WEBHOOK_SECRET || "").trim();
+  const n8nSecret = (process.env.WEBHOOK_INBOUND_SECRET || "").trim();
+  const cfg = await codWebhook.getCodWebhookConfig();
+  const strict = cfg.webhook_auth_mode === "STRICT";
+
   const headerSecret = String(req.headers["x-webhook-secret"] || "").trim();
   const authHeader = String(req.headers.authorization || "").trim();
   const bearer = authHeader.toLowerCase().startsWith("bearer ") ? authHeader.slice(7).trim() : "";
   const querySecret = String(req.query.secret || req.query.token || "").trim();
-  const provided = headerSecret || bearer || querySecret;
-  if (!provided || provided.length !== configured.length) return false;
-  return crypto.timingSafeEqual(Buffer.from(provided), Buffer.from(configured));
+  const providedToken = headerSecret || bearer || querySecret;
+
+  const tokenValid = Boolean(n8nSecret && providedToken && safeEqualStr(providedToken, n8nSecret));
+  const sigCheck = verifyMengantarSignature(req, mengantarSecret);
+
+  if (tokenValid) return { ok: true, method: "N8N_TOKEN" };
+  if (sigCheck.valid) return { ok: true, method: "MENGANTAR_SIGNATURE" };
+
+  if (sigCheck.provided && mengantarSecret && !sigCheck.valid) {
+    return { ok: false, error: "Header x-signature Mengantar tidak valid." };
+  }
+  if (providedToken && n8nSecret && !tokenValid) {
+    return { ok: false, error: "Secret token webhook tidak valid." };
+  }
+  if (strict && (mengantarSecret || n8nSecret)) {
+    return { ok: false, error: "Autentikasi webhook ditolak (Mode Ketat: butuh x-signature Mengantar atau token secret n8n)." };
+  }
+  return { ok: true, method: "FLEXIBLE_OPEN" };
 }
 
 const handleInboundCodWebhook = wrap(async (req, res) => {
-  if (!verifyInboundWebhookSecret(req)) {
-    return res.status(401).json({ success: false, error: "Secret token webhook tidak valid atau tidak dikirim." });
+  const auth = await verifyInboundWebhookAuth(req);
+  if (!auth.ok) {
+    return res.status(401).json({ success: false, error: auth.error || "Autentikasi webhook gagal." });
   }
-  const source = req.path.includes("mengantar") ? "MENGANTAR_WEBHOOK" : "N8N_WEBHOOK";
+  const hasMengantarSig = Boolean(req.headers["x-signature"]) || req.path.includes("mengantar") || req.originalUrl === "/webhook";
+  const source = hasMengantarSig ? "MENGANTAR_WEBHOOK" : "N8N_WEBHOOK";
   const result = await codWebhook.processIncomingPayloads(req.body, { source });
-  res.json({ success: true, ...result });
+  res.json({ success: true, authMethod: auth.method, ...result });
 });
 
 router.post("/webhooks/cod-status", handleInboundCodWebhook);
@@ -204,6 +244,7 @@ router.get("/status", wrap(async (req, res) => {
         waGatewayTokenConfigured: Boolean((process.env.WA_GATEWAY_TOKEN || "").trim()),
         wahaSession: process.env.WAHA_SESSION || "default",
         mengantarConfigured: Boolean((process.env.MENGANTAR_API_KEY || "").trim()),
+        mengantarWebhookSecretConfigured: Boolean((process.env.MENGANTAR_WEBHOOK_SECRET || "").trim()),
         inboundWebhookSecretConfigured: Boolean((process.env.WEBHOOK_INBOUND_SECRET || "").trim())
       }
     } : {}),
@@ -396,6 +437,7 @@ router.get("/finance/cod-receivables", requirePermission("finance"), wrap(async 
   res.json({
     ...report,
     mengantarConfigured: Boolean((process.env.MENGANTAR_API_KEY || "").trim()),
+    mengantarWebhookSecretConfigured: Boolean((process.env.MENGANTAR_WEBHOOK_SECRET || "").trim()),
     webhookSecretConfigured: Boolean((process.env.WEBHOOK_INBOUND_SECRET || "").trim()),
     webhookSecretValue: (process.env.WEBHOOK_INBOUND_SECRET || "").trim()
   });
@@ -411,6 +453,8 @@ router.put("/finance/cod-config", requirePermission("finance"), wrap(async (req,
     delivered_settlement_mode: b.delivered_settlement_mode === "AUTO_SETTLE" ? "AUTO_SETTLE" : "WAITING_SETTLEMENT",
     update_shipping_and_fee: b.update_shipping_and_fee !== false && b.update_shipping_and_fee !== "false",
     auto_create_rts_loss: b.auto_create_rts_loss !== false && b.auto_create_rts_loss !== "false",
+    auto_fetch_mengantar_detail: b.auto_fetch_mengantar_detail !== false && b.auto_fetch_mengantar_detail !== "false",
+    webhook_auth_mode: b.webhook_auth_mode === "STRICT" ? "STRICT" : "FLEXIBLE",
     match_window_days: Math.min(180, Math.max(7, Number(b.match_window_days || current.match_window_days || 45))),
     aging_warn_min_days: warnMin,
     aging_macet_gt_days: macetGt,
@@ -426,6 +470,7 @@ router.put("/finance/cod-config", requirePermission("finance"), wrap(async (req,
   );
   const envUpdates = {};
   if (b.mengantarApiKey && String(b.mengantarApiKey).trim()) envUpdates.MENGANTAR_API_KEY = String(b.mengantarApiKey).trim();
+  if (b.mengantarWebhookSecret && String(b.mengantarWebhookSecret).trim()) envUpdates.MENGANTAR_WEBHOOK_SECRET = String(b.mengantarWebhookSecret).trim();
   if (b.webhookInboundSecret !== undefined && String(b.webhookInboundSecret).trim() !== "__KEEP__") {
     envUpdates.WEBHOOK_INBOUND_SECRET = String(b.webhookInboundSecret).trim();
   }
@@ -434,6 +479,7 @@ router.put("/finance/cod-config", requirePermission("finance"), wrap(async (req,
     success: true,
     config: next,
     mengantarConfigured: Boolean((process.env.MENGANTAR_API_KEY || "").trim()),
+    mengantarWebhookSecretConfigured: Boolean((process.env.MENGANTAR_WEBHOOK_SECRET || "").trim()),
     webhookSecretConfigured: Boolean((process.env.WEBHOOK_INBOUND_SECRET || "").trim()),
     webhookSecretValue: (process.env.WEBHOOK_INBOUND_SECRET || "").trim()
   });
@@ -985,6 +1031,7 @@ router.post("/connections/integrations", requirePermission("users"), wrap(async 
   if (b.waGatewayToken && String(b.waGatewayToken).trim()) updates.WA_GATEWAY_TOKEN = String(b.waGatewayToken).trim();
   if (b.wahaSession !== undefined) updates.WAHA_SESSION = String(b.wahaSession || "default").trim();
   if (b.mengantarApiKey && String(b.mengantarApiKey).trim()) updates.MENGANTAR_API_KEY = String(b.mengantarApiKey).trim();
+  if (b.mengantarWebhookSecret && String(b.mengantarWebhookSecret).trim()) updates.MENGANTAR_WEBHOOK_SECRET = String(b.mengantarWebhookSecret).trim();
   if (b.webhookInboundSecret !== undefined) updates.WEBHOOK_INBOUND_SECRET = String(b.webhookInboundSecret || "").trim();
   upsertEnvValues(updates);
   res.json({ success: true, message: "Kredensial integrasi berhasil disimpan ke .env server." });
@@ -1088,4 +1135,5 @@ router.get("/wa/history", requirePermission("orders"), wrap(async (req, res) => 
   res.json({ rows });
 }));
 
+router.handleInboundCodWebhook = handleInboundCodWebhook;
 module.exports = router;
