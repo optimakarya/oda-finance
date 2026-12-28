@@ -94,7 +94,6 @@ CREATE INDEX IF NOT EXISTS idx_orders_channel ON orders(parent_channel, channel_
 CREATE INDEX IF NOT EXISTS idx_orders_finance_status ON orders(finance_status);
 CREATE INDEX IF NOT EXISTS idx_orders_wa ON orders(customer_wa);
 CREATE INDEX IF NOT EXISTS idx_orders_resi ON orders(resi_number);
-CREATE INDEX IF NOT EXISTS idx_orders_mengantar_id ON orders(mengantar_order_id);
 
 CREATE TABLE IF NOT EXISTS order_items (
     id UUID PRIMARY KEY,

@@ -161,20 +161,24 @@ async function migrateAndSeed() {
   }
 
   // Safe incremental schema migrations for existing PostgreSQL databases
-  try {
-    await query(`ALTER TABLE users_access ADD COLUMN IF NOT EXISTS custom_permissions JSONB`);
-  } catch (_) {}
-  try {
-    // Tanggal asli dari file batch upload marketplace (tanggal live/rekap memakai order_date = hari upload)
-    await query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS source_order_date DATE`);
-    await query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS mengantar_order_id VARCHAR(100)`);
-    await query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS tracking_status_raw VARCHAR(80)`);
-    await query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMPTZ`);
-    await query(`ALTER TABLE orders ADD COLUMN IF NOT EXISTS tracking_updated_at TIMESTAMPTZ`);
-    await query(`CREATE INDEX IF NOT EXISTS idx_orders_wa ON orders(customer_wa)`);
-    await query(`CREATE INDEX IF NOT EXISTS idx_orders_resi ON orders(resi_number)`);
-    await query(`CREATE INDEX IF NOT EXISTS idx_orders_mengantar_id ON orders(mengantar_order_id)`);
-  } catch (_) {}
+  const incrementalMigrations = [
+    `ALTER TABLE users_access ADD COLUMN IF NOT EXISTS custom_permissions JSONB`,
+    `ALTER TABLE orders ADD COLUMN IF NOT EXISTS source_order_date DATE`,
+    `ALTER TABLE orders ADD COLUMN IF NOT EXISTS mengantar_order_id VARCHAR(100)`,
+    `ALTER TABLE orders ADD COLUMN IF NOT EXISTS tracking_status_raw VARCHAR(80)`,
+    `ALTER TABLE orders ADD COLUMN IF NOT EXISTS delivered_at TIMESTAMPTZ`,
+    `ALTER TABLE orders ADD COLUMN IF NOT EXISTS tracking_updated_at TIMESTAMPTZ`,
+    `CREATE INDEX IF NOT EXISTS idx_orders_wa ON orders(customer_wa)`,
+    `CREATE INDEX IF NOT EXISTS idx_orders_resi ON orders(resi_number)`,
+    `CREATE INDEX IF NOT EXISTS idx_orders_mengantar_id ON orders(mengantar_order_id)`
+  ];
+  for (const migSql of incrementalMigrations) {
+    try {
+      await query(migSql);
+    } catch (e) {
+      console.warn(`[DB] Migrasi inkremental dilewati (${e.message}): ${migSql}`);
+    }
+  }
   // Pastikan 1 order maksimal memiliki 1 baris returns_rts (K3: cegah double-counting loss RTS)
   try {
     await query(
