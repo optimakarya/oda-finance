@@ -39,7 +39,29 @@
   let logFilter = "ALL";
 
   async function renderPiutangCod(body) {
-    const data = await api(`/finance/cod-receivables?status=${encodeURIComponent(codStatusFilter)}&courier=${encodeURIComponent(codCourierFilter)}&search=${encodeURIComponent(codSearchText)}`);
+    let data;
+    try {
+      data = await api(`/finance/cod-receivables?status=${encodeURIComponent(codStatusFilter)}&courier=${encodeURIComponent(codCourierFilter)}&search=${encodeURIComponent(codSearchText)}`);
+    } catch (err) {
+      if (String(err.message || "").includes("404")) {
+        body.innerHTML = `
+          <div class="card panel">
+            <div class="error-box" style="margin-bottom:12px">
+              <b>⚠️ Backend Server Belum Di-Restart (HTTP 404 pada <code>/api/finance/cod-receivables</code>)</b><br>
+              Tampilan frontend terbaru sudah termuat di browser, tetapi proses <b>Node.js backend</b> di server/PC Anda masih menjalankan versi lama sebelum endpoint <b>Piutang COD</b> ditambahkan.
+            </div>
+            <div class="hint" style="line-height:1.7;font-size:12.5px;margin-bottom:12px">
+              <b>Cara memperbaikinya:</b><br>
+              • <b>Di VPS / aaPanel</b>: Buka <i>Website → Node Project</i> lalu klik <b>Restart</b> (atau jalankan <code>pm2 restart all</code> / <code>docker compose up -d --build</code>).<br>
+              • <b>Di PC Lokal (PowerShell)</b>: Tekan <code>Ctrl + C</code> pada terminal server, lalu jalankan ulang <code>$env:PORT=3010; npm.cmd run dev</code> (atau <code>npm.cmd start</code>).
+            </div>
+            <button class="btn btn-primary" id="btnRetryCod">🔄 Coba Muat Ulang</button>
+          </div>`;
+        $("#btnRetryCod", body).onclick = () => renderPiutangCod(body);
+        return;
+      }
+      throw err;
+    }
     const { kpi, rows, unmatchedOpenCount, logStats, config, mengantarConfigured, webhookSecretValue } = data;
     const webhookBase = `${window.location.origin}/api/webhooks/cod-status`;
     const webhookUrl = webhookSecretValue ? `${webhookBase}?secret=${webhookSecretValue}` : webhookBase;
