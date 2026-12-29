@@ -710,16 +710,14 @@ td.sheet-cell:hover .spend-prompt,td.sheet-cell:focus .spend-prompt{border-style
 .track-step{display:flex;gap:10px;align-items:flex-start;padding:7px 0;border-bottom:1px dashed var(--border)}
 .track-dot{width:9px;height:9px;border-radius:50%;background:var(--accent);margin-top:5px;flex-shrink:0}
 
-/* --- Frame Khusus Riwayat Pesanan Masuk (Freeze Header + Dual Horizontal Scrollbar) --- */
+/* --- Frame Khusus Riwayat Pesanan Masuk (Freeze Header + Smooth Bottom Scrollbar) --- */
 .orders-sheet-frame{border:1.5px solid var(--border);border-radius:14px;background:var(--surface);box-shadow:var(--shadow);overflow:hidden}
 .orders-frame-bar{padding:8px 12px;border-bottom:1px solid var(--border);background:var(--sub);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
-.orders-top-scroll{overflow-x:auto;overflow-y:hidden;height:14px;background:var(--bg);border-bottom:1px solid var(--border)}
-.orders-top-scroll > div{height:1px}
-.orders-sheet-scroll{max-height:62vh;overflow:auto;position:relative}
-.orders-top-scroll::-webkit-scrollbar,.orders-sheet-scroll::-webkit-scrollbar{height:12px;width:10px}
-.orders-top-scroll::-webkit-scrollbar-track,.orders-sheet-scroll::-webkit-scrollbar-track{background:var(--bg)}
-.orders-top-scroll::-webkit-scrollbar-thumb,.orders-sheet-scroll::-webkit-scrollbar-thumb{background:rgba(120,130,150,.5);border-radius:99px;border:2px solid transparent;background-clip:content-box}
-.orders-top-scroll::-webkit-scrollbar-thumb:hover,.orders-sheet-scroll::-webkit-scrollbar-thumb:hover{background:var(--accent)}
+.orders-sheet-scroll{max-height:62vh;overflow:auto;position:relative;will-change:scroll-position}
+.orders-sheet-scroll::-webkit-scrollbar{height:12px;width:10px}
+.orders-sheet-scroll::-webkit-scrollbar-track{background:var(--bg)}
+.orders-sheet-scroll::-webkit-scrollbar-thumb{background:rgba(120,130,150,.5);border-radius:99px;border:2px solid transparent;background-clip:content-box}
+.orders-sheet-scroll::-webkit-scrollbar-thumb:hover{background:var(--accent)}
 #ordersSheetTable thead th{position:sticky;top:0;z-index:6;background:var(--sub);box-shadow:0 2px 0 var(--border)}
 
 

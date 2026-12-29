@@ -1529,18 +1529,20 @@
       <div style="display:flex;flex-direction:column;gap:18px">
         <div id="hppIngBox"></div>
         <div id="hppSkuBox" class="card panel"></div>
+        <div id="hppHistoryBox"></div>
       </div>`;
     const ingBox = $("#hppIngBox", body);
     const skuBox = $("#hppSkuBox", body);
+    const historyBox = $("#hppHistoryBox", body);
     const refreshAll = async () => {
-      await renderIngredientHpp(ingBox, refreshAll);
+      await renderIngredientHpp(ingBox, refreshAll, historyBox);
       await renderSkuMaster(skuBox, ingBox);
     };
     await refreshAll();
   }
 
-  async function renderIngredientHpp(body, onRefresh = null) {
-    const reload = onRefresh || (() => renderIngredientHpp(body));
+  async function renderIngredientHpp(body, onRefresh = null, historyTargetEl = null) {
+    const reload = onRefresh || (() => renderIngredientHpp(body, null, historyTargetEl));
     const data = await api("/ingredients/hpp-logs");
     const recipe = data.recipe || { yield_kg: 18, ingredients: [] };
     const logs = data.logs || [];
@@ -1627,9 +1629,9 @@
             <div><span>HPP Kemasan 100g</span><b class="pos" id="simHpp100">Rp0</b></div>
           </div>
         </div>
-      </div>
+      </div>`;
 
-      <!-- BAWAH: TABEL RIWAYAT HARGA BAHAN & HPP PER TANGGAL -->
+    const historyHtml = `
       <div class="card panel">
         <div class="section-title" style="margin-top:0">
           <span>📋 Riwayat Perubahan Harga Bahan &amp; HPP per Tanggal (${logs.length} periode)</span>
@@ -1665,6 +1667,13 @@
           }).join("") || `<tr><td colspan="11" style="text-align:center;padding:26px" class="hint">Belum ada riwayat harga bahan. Silakan masukkan harga awal ke-8 bahan baku di form kiri atas untuk mengaktifkan Auto-HPP per tanggal.</td></tr>`}</tbody>
         </table></div>
       </div>`;
+
+    const histHost = historyTargetEl || body;
+    if (historyTargetEl) {
+      historyTargetEl.innerHTML = historyHtml;
+    } else {
+      body.insertAdjacentHTML("beforeend", historyHtml);
+    }
 
     const dateInput = $("#ingEffDate", body);
     const procInput = $("#ingProcCost", body);
@@ -1748,7 +1757,7 @@
 
     let replaceInputsMode = false;
     const logMap = Object.fromEntries(logs.map((l) => [l.id, l]));
-    $$("[data-load-ing]", body).forEach((btn) => {
+    $$("[data-load-ing]", histHost).forEach((btn) => {
       btn.onclick = () => {
         const l = logMap[btn.dataset.loadIng];
         if (!l) return;
@@ -1767,7 +1776,7 @@
       };
     });
 
-    $$("[data-del-ing]", body).forEach((btn) => {
+    $$("[data-del-ing]", histHost).forEach((btn) => {
       btn.onclick = () => {
         const l = logMap[btn.dataset.delIng];
         confirmDialog(`Hapus riwayat harga bahan tanggal ${l?.effective_date}? Timeline HPP & pesanan terkait akan dihitung ulang otomatis.`, async () => {

@@ -135,7 +135,6 @@
             <button type="button" class="link-chip" id="btnScrollRight">Geser Kanan ▶</button>
           </div>
         </div>
-        <div class="orders-top-scroll" id="ordersTopScroll"><div id="ordersTopScrollSpacer"></div></div>
         <div class="orders-sheet-scroll" id="ordersSheetScroll">
         <table id="ordersSheetTable">
         <thead><tr>
@@ -179,18 +178,14 @@
         }).join("") || `<tr><td colspan="${showFin ? 16 : 15}" style="text-align:center;padding:24px" class="hint">Belum ada pesanan pada rentang tanggal ini.</td></tr>`}</tbody>
       </table></div>`;
 
-      const topSc = $("#ordersTopScroll", body);
       const sheetSc = $("#ordersSheetScroll", body);
-      const spacer = $("#ordersTopScrollSpacer", body);
-      const tbl = $("#ordersSheetTable", body);
-      if (topSc && sheetSc && spacer && tbl) {
-        const syncWidth = () => { spacer.style.width = `${tbl.scrollWidth}px`; };
-        syncWidth();
-        let lock = false;
-        topSc.onscroll = () => { if (lock) return; lock = true; sheetSc.scrollLeft = topSc.scrollLeft; lock = false; };
-        sheetSc.onscroll = () => { if (lock) return; lock = true; topSc.scrollLeft = sheetSc.scrollLeft; lock = false; };
-        $("#btnScrollLeft", body).onclick = () => { sheetSc.scrollBy({ left: -320, behavior: "smooth" }); };
-        $("#btnScrollRight", body).onclick = () => { sheetSc.scrollBy({ left: 320, behavior: "smooth" }); };
+      if (sheetSc) {
+        $("#btnScrollLeft", body).onclick = () => {
+          sheetSc.scrollBy({ left: -360, behavior: "smooth" });
+        };
+        $("#btnScrollRight", body).onclick = () => {
+          sheetSc.scrollBy({ left: 360, behavior: "smooth" });
+        };
       }
 
       const map = Object.fromEntries(orders.map((o) => [o.id, o]));
