@@ -434,12 +434,13 @@ router.get("/finance/cod-receivables", requirePermission("finance"), wrap(async 
     courierFilter: req.query.courier || "ALL",
     search: req.query.search || ""
   });
+  const isOwner = hasPermission(req.user, "users");
   res.json({
     ...report,
     mengantarConfigured: Boolean((process.env.MENGANTAR_API_KEY || "").trim()),
     mengantarWebhookSecretConfigured: Boolean((process.env.MENGANTAR_WEBHOOK_SECRET || "").trim()),
     webhookSecretConfigured: Boolean((process.env.WEBHOOK_INBOUND_SECRET || "").trim()),
-    webhookSecretValue: (process.env.WEBHOOK_INBOUND_SECRET || "").trim()
+    webhookSecretValue: isOwner ? (process.env.WEBHOOK_INBOUND_SECRET || "").trim() : ""
   });
 }));
 
@@ -468,20 +469,23 @@ router.put("/finance/cod-config", requirePermission("finance"), wrap(async (req,
      ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value, updated_at = NOW()`,
     [JSON.stringify(next)]
   );
+  const isOwner = hasPermission(req.user, "users");
   const envUpdates = {};
-  if (b.mengantarApiKey && String(b.mengantarApiKey).trim()) envUpdates.MENGANTAR_API_KEY = String(b.mengantarApiKey).trim();
-  if (b.mengantarWebhookSecret && String(b.mengantarWebhookSecret).trim()) envUpdates.MENGANTAR_WEBHOOK_SECRET = String(b.mengantarWebhookSecret).trim();
-  if (b.webhookInboundSecret !== undefined && String(b.webhookInboundSecret).trim() !== "__KEEP__") {
-    envUpdates.WEBHOOK_INBOUND_SECRET = String(b.webhookInboundSecret).trim();
+  if (isOwner) {
+    if (b.mengantarApiKey && String(b.mengantarApiKey).trim()) envUpdates.MENGANTAR_API_KEY = String(b.mengantarApiKey).trim();
+    if (b.mengantarWebhookSecret && String(b.mengantarWebhookSecret).trim()) envUpdates.MENGANTAR_WEBHOOK_SECRET = String(b.mengantarWebhookSecret).trim();
+    if (b.webhookInboundSecret !== undefined && String(b.webhookInboundSecret).trim() !== "__KEEP__") {
+      envUpdates.WEBHOOK_INBOUND_SECRET = String(b.webhookInboundSecret).trim();
+    }
+    if (Object.keys(envUpdates).length > 0) upsertEnvValues(envUpdates);
   }
-  if (Object.keys(envUpdates).length > 0) upsertEnvValues(envUpdates);
   res.json({
     success: true,
     config: next,
     mengantarConfigured: Boolean((process.env.MENGANTAR_API_KEY || "").trim()),
     mengantarWebhookSecretConfigured: Boolean((process.env.MENGANTAR_WEBHOOK_SECRET || "").trim()),
     webhookSecretConfigured: Boolean((process.env.WEBHOOK_INBOUND_SECRET || "").trim()),
-    webhookSecretValue: (process.env.WEBHOOK_INBOUND_SECRET || "").trim()
+    webhookSecretValue: isOwner ? (process.env.WEBHOOK_INBOUND_SECRET || "").trim() : ""
   });
 }));
 
@@ -494,7 +498,7 @@ router.post("/finance/cod-settle", requirePermission("finance"), wrap(async (req
   let settledCount = 0;
   for (const id of ids) {
     const o = (await query("SELECT * FROM orders WHERE id = $1", [id])).rows[0];
-    if (!o || o.finance_status === "VOID") continue;
+    if (!o || o.finance_status === "VOID" || o.parent_channel !== "WHATSAPP" || String(o.payment_method || "").toUpperCase() !== "COD") continue;
     const payout = ids.length === 1 && b.actual_net_payout !== undefined && b.actual_net_payout !== ""
       ? Number(b.actual_net_payout)
       : Number(o.estimated_net_payout || 0);

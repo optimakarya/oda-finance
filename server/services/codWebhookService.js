@@ -2,7 +2,7 @@ const crypto = require("crypto");
 const { query, recordAudit, todayWib } = require("../db/pool");
 const { createRecord } = require("./crud");
 const { enqueueMirror } = require("./sheetsMirror");
-const { getSettingsMap } = require("./profitService");
+const { getSettingsMap, getActiveSkus } = require("./profitService");
 const orderSvc = require("./orderService");
 const mengantar = require("./mengantarService");
 
@@ -42,10 +42,10 @@ function toWibYmd(isoStr) {
 
 function mapMengantarStatus(raw) {
   const s = String(raw || "").trim();
-  const up = s.toUpperCase();
+  const up = s.toUpperCase().replace(/_/g, " ");
   if (!up) return "ON_GOING";
-  if (/\b(RTS|RETURN|RETURNED|RETUR|GAGAL KIRIM|DIKEMBALIKAN)\b/.test(up)) return "RTS";
-  if (/\bDELIVERED\b/.test(up) && !/UNDELIVERED|DELIVERED_PENDING|PENDING/.test(up)) return "DELIVERED";
+  if (/\b(RTS|RETURN|RETURNED|RETUR|RETURN TO SHIPPER|GAGAL KIRIM|DIKEMBALIKAN)\b/.test(up)) return "RTS";
+  if (/\bDELIVERED\b/.test(up) && !/UNDELIVERED|DELIVERED PENDING|PENDING/.test(up)) return "DELIVERED";
   return "ON_GOING";
 }
 
@@ -60,6 +60,8 @@ function slimPayload(item) {
   }
   delete copy.customProductOrderIds;
   delete copy.printedDates;
+  delete copy.receiverGl;
+  delete copy.receiverScore;
   return copy;
 }
 
@@ -81,12 +83,22 @@ function normalizeIncomingItem(item) {
   const resi = item.cnote_no || item.tracking_id || item.resi_number || item.resi || item.awb || null;
   const rawPhone = item.RECEIVER_PHONE || item.receiver_phone || item.whatsapp || item.customer_wa || item.phone || null;
   const normWa = orderSvc.normalizeWa(rawPhone);
-  const rawStatus = String(item.status || item.status_category || item.delivery_status || "").trim();
-  let mappedStatus = mapMengantarStatus(rawStatus);
-  if (mappedStatus === "ON_GOING" && item.status_category) {
-    const catMapped = mapMengantarStatus(item.status_category);
+  const webhookEventStatus = item._webhook_event?.status_category ? String(item._webhook_event.status_category).trim() : "";
+  const rawStatusPrimary = String(item.status || item.delivery_status || "").trim();
+  const rawStatusSecondary = String(item.status_category || item.statusCategory || "").trim();
+  let mappedStatus = mapMengantarStatus(rawStatusPrimary);
+  if (mappedStatus === "ON_GOING" && webhookEventStatus) {
+    const evMapped = mapMengantarStatus(webhookEventStatus);
+    if (evMapped !== "ON_GOING") mappedStatus = evMapped;
+  }
+  if (mappedStatus === "ON_GOING" && rawStatusSecondary) {
+    const catMapped = mapMengantarStatus(rawStatusSecondary);
     if (catMapped !== "ON_GOING") mappedStatus = catMapped;
   }
+  const rawStatus =
+    mappedStatus !== "ON_GOING" && webhookEventStatus && mapMengantarStatus(webhookEventStatus) === mappedStatus && mapMengantarStatus(rawStatusPrimary) === "ON_GOING"
+      ? webhookEventStatus
+      : rawStatusPrimary || rawStatusSecondary || webhookEventStatus;
 
   const addrParts = [
     item.RECEIVER_ADDR1,
@@ -99,14 +111,42 @@ function normalizeIncomingItem(item) {
   if (item.destinationMark) addrParts.push(`Patokan: ${String(item.destinationMark).trim()}`);
   const fullAddress = addrParts.join(", ") || item.customer_address || item.alamat || null;
 
-  const shippingPrice =
+  const basePrice =
     item.price !== undefined && item.price !== null && item.price !== ""
       ? Math.max(0, Number(item.price))
+      : item.apiData?.freight_charge !== undefined && item.apiData?.freight_charge !== null && item.apiData?.freight_charge !== ""
+        ? Math.max(0, Number(item.apiData.freight_charge))
+        : null;
+  const discountTotal = Math.max(0, Number(item.discount || 0)) + Math.max(0, Number(item.discountExtra || 0));
+  const isCodOrder =
+    String(item.COD_FLAG || "").toUpperCase() === "YES" ||
+    Number(item.COD_AMOUNT ?? item.cod_amount ?? 0) > 0;
+  const explicitCodFee =
+    item.COD_FEE !== undefined && item.COD_FEE !== null && item.COD_FEE !== ""
+      ? Math.max(0, Math.round(Number(item.COD_FEE)))
       : null;
-  const estimatedPrice =
+  const rawEstPrice =
     item.estimatedPrice !== undefined && item.estimatedPrice !== null && item.estimatedPrice !== ""
       ? Math.max(0, Number(item.estimatedPrice))
       : null;
+  const specialEstPrice =
+    item.estimatedSpecialPrice !== undefined && item.estimatedSpecialPrice !== null && item.estimatedSpecialPrice !== ""
+      ? Math.max(0, Number(item.estimatedSpecialPrice))
+      : null;
+
+  let codFee = explicitCodFee;
+  if (codFee === null && isCodOrder && basePrice !== null && rawEstPrice !== null && rawEstPrice >= basePrice) {
+    codFee = Math.round(rawEstPrice - basePrice);
+  }
+
+  // Ongkir bersih sesudah diskon Mengantar (agar cocok persis dengan potongan saldo Mengantar)
+  let netShippingPrice = null;
+  if (specialEstPrice !== null && codFee !== null && specialEstPrice >= codFee) {
+    netShippingPrice = Math.max(0, Math.round(specialEstPrice - codFee));
+  } else if (basePrice !== null) {
+    netShippingPrice = Math.max(0, Math.round(basePrice - discountTotal));
+  }
+  const estimatedPrice = specialEstPrice !== null ? specialEstPrice : rawEstPrice;
 
   return {
     external_order_id: extId ? String(extId).trim() : null,
@@ -118,10 +158,12 @@ function normalizeIncomingItem(item) {
     normalized_wa: normWa,
     receiver_address: fullAddress,
     goods_desc: item.GOODS_DESC || item.goods_desc ? String(item.GOODS_DESC || item.goods_desc).trim() : null,
+    qty: Math.max(0, parseInt(item.QTY ?? item.qty ?? 0, 10) || 0),
     weight_kg: Number(item.WEIGHT || item.weight || 0) || 0,
     cod_amount: Number(item.COD_AMOUNT ?? item.cod_amount ?? item.nominal ?? 0) || 0,
     goods_amount: Number(item.GOODS_AMOUNT ?? item.goods_amount ?? 0) || 0,
-    shipping_price: shippingPrice,
+    shipping_price: netShippingPrice,
+    cod_fee: codFee,
     estimated_price: estimatedPrice,
     raw_status: rawStatus || "UNKNOWN",
     mapped_status: mappedStatus,
@@ -152,11 +194,16 @@ async function findMatchingOrder(norm, matchWindowDays = 45) {
   }
 
   if (norm.normalized_wa) {
+    // K-COD1: Hanya cocokkan paket baru ke order aktif yang belum SETTLED / VOID / RTS / CANCELLED
     const candidatesRes = await query(
-      "SELECT * FROM orders WHERE customer_wa = $1 ORDER BY order_date DESC, created_at DESC LIMIT 25",
+      `SELECT * FROM orders
+       WHERE customer_wa = $1
+       ORDER BY order_date DESC, created_at DESC LIMIT 25`,
       [norm.normalized_wa]
     );
     const candidates = candidatesRes.rows.filter((o) => {
+      if (o.finance_status === "SETTLED" || o.finance_status === "VOID") return false;
+      if (o.delivery_status === "RTS" || o.delivery_status === "CANCELLED") return false;
       if (norm.external_order_id && o.mengantar_order_id && String(o.mengantar_order_id).toLowerCase() !== norm.external_order_id.toLowerCase()) {
         return false;
       }
@@ -173,9 +220,12 @@ async function findMatchingOrder(norm, matchWindowDays = 45) {
     let best = null;
     let bestScore = -9999;
     for (const o of candidates) {
+      const oDateMs = new Date(`${toWibYmd(o.order_date)}T00:00:00Z`).getTime();
+      const daysDiff = Math.abs(targetMs - oDateMs) / 86400000;
+      if (daysDiff > matchWindowDays) continue;
+
       let score = 0;
       if (o.finance_status === "ESTIMATED" || o.finance_status === "UNVERIFIED_TF") score += 100;
-      else if (o.finance_status === "SETTLED") score += 10;
       if (o.parent_channel === "WHATSAPP") score += 40;
       if (o.delivery_status === "PROCESSING") score += 30;
 
@@ -186,24 +236,22 @@ async function findMatchingOrder(norm, matchWindowDays = 45) {
         else if (diff > 25000) score -= 30;
       }
 
-      const oDateMs = new Date(`${toWibYmd(o.order_date)}T00:00:00Z`).getTime();
-      const daysDiff = Math.abs(targetMs - oDateMs) / 86400000;
       if (daysDiff <= 1.5) score += 25;
       else if (daysDiff <= 4) score += 15;
-      else if (daysDiff > matchWindowDays) score -= 40;
 
       if (score > bestScore) {
         bestScore = score;
         best = o;
       }
     }
-    if (best) return { order: best, method: "WHATSAPP" };
+    if (best && bestScore >= 110) return { order: best, method: "WHATSAPP" };
   }
 
   return { order: null, method: null };
 }
 
 async function applyMatchedOrderUpdate(order, norm, cfg, actor, source, matchMethod) {
+  const isLockedSettled = order.finance_status === "SETTLED";
   const patch = {};
   if (norm.external_order_id && order.mengantar_order_id !== norm.external_order_id) {
     patch.mengantar_order_id = norm.external_order_id;
@@ -218,22 +266,35 @@ async function applyMatchedOrderUpdate(order, norm, cfg, actor, source, matchMet
     patch.tracking_status_raw = norm.raw_status;
   }
 
-  if (cfg.update_shipping_and_fee) {
+  // Jangan timpa ongkir/fee pada order yang sudah SETTLED
+  if (cfg.update_shipping_and_fee && !isLockedSettled) {
     if (norm.shipping_price !== null && Math.abs(Number(order.shipping_cost || 0) - norm.shipping_price) > 0.01) {
       patch.shipping_cost = norm.shipping_price;
     }
-    if (norm.shipping_price !== null && norm.estimated_price !== null && norm.estimated_price >= norm.shipping_price) {
-      const codFee = Math.round(norm.estimated_price - norm.shipping_price);
-      if (Math.abs(Number(order.platform_or_cod_fee || 0) - codFee) > 0.01) {
-        patch.platform_or_cod_fee = codFee;
-      }
+    let resolvedCodFee = norm.cod_fee ?? null;
+    if (
+      resolvedCodFee === null &&
+      norm.shipping_price !== null &&
+      norm.estimated_price !== null &&
+      norm.estimated_price >= norm.shipping_price
+    ) {
+      resolvedCodFee = Math.round(norm.estimated_price - norm.shipping_price);
+    }
+    if (resolvedCodFee !== null && Math.abs(Number(order.platform_or_cod_fee || 0) - resolvedCodFee) > 0.01) {
+      patch.platform_or_cod_fee = resolvedCodFee;
     }
   }
 
   const prevDeliv = String(order.delivery_status || "PROCESSING").toUpperCase();
+  let rtsBlockedBySettled = false;
   if (norm.mapped_status === "RTS") {
-    if (prevDeliv !== "RTS") patch.delivery_status = "RTS";
-    if (order.finance_status !== "VOID") patch.finance_status = "VOID";
+    // S-COD4: Jangan otomatis me-VOID order yang sudah SETTLED
+    if (isLockedSettled) {
+      rtsBlockedBySettled = true;
+    } else {
+      if (prevDeliv !== "RTS") patch.delivery_status = "RTS";
+      if (order.finance_status !== "VOID") patch.finance_status = "VOID";
+    }
   } else if (norm.mapped_status === "DELIVERED") {
     if (prevDeliv !== "RTS" && prevDeliv !== "DELIVERED") {
       patch.delivery_status = "DELIVERED";
@@ -280,9 +341,9 @@ async function applyMatchedOrderUpdate(order, norm, cfg, actor, source, matchMet
     );
   }
 
-  // Auto-create RTS real loss record idempotently
+  // Auto-create RTS real loss record idempotently (skip if order already SETTLED)
   let rtsCreated = false;
-  if (norm.mapped_status === "RTS" && cfg.auto_create_rts_loss) {
+  if (norm.mapped_status === "RTS" && cfg.auto_create_rts_loss && !rtsBlockedBySettled) {
     const existsRts = await query("SELECT id FROM returns_rts WHERE order_id = $1 LIMIT 1", [saved.id]);
     if (existsRts.rows.length === 0) {
       const outbound = Number(saved.shipping_cost || 0);
@@ -331,9 +392,11 @@ async function applyMatchedOrderUpdate(order, norm, cfg, actor, source, matchMet
     saved,
     changed: changedSomething,
     processStatus: changedSomething ? "MATCHED_UPDATED" : "MATCHED_NOOP",
-    summary: changedSomething
-      ? `Update ${saved.external_order_id} [${norm.raw_status}] via ${matchMethod}`
-      : `Tidak ada perubahan (${saved.external_order_id} sudah ${norm.raw_status})`
+    summary: rtsBlockedBySettled
+      ? `⚠️ Order ${saved.external_order_id} sudah SETTLED — webhook RTS (${norm.raw_status}) ditahan untuk cek manual`
+      : changedSomething
+        ? `Update ${saved.external_order_id} [${norm.raw_status}] via ${matchMethod}`
+        : `Tidak ada perubahan (${saved.external_order_id} sudah ${norm.raw_status})`
   };
 }
 
@@ -576,34 +639,55 @@ async function processIncomingPayloads(body, { source = "N8N_WEBHOOK", actor = n
  */
 async function autoCatchupOrderFromUnmatched(order, actor) {
   if (!order) return null;
+  if (order.finance_status === "SETTLED" || order.finance_status === "VOID" || ["RTS", "CANCELLED"].includes(order.delivery_status)) {
+    return null;
+  }
   const wa = orderSvc.normalizeWa(order.customer_wa);
   const resi = order.resi_number ? String(order.resi_number).trim() : null;
   if (!wa && !resi) return null;
 
+  const cfg = await getCodWebhookConfig();
+  const winDays = Number(cfg.match_window_days || 45);
   let foundRows = [];
-  if (wa) {
-    foundRows = (await query(
-      "SELECT * FROM cod_unmatched_shipments WHERE resolution_status = 'OPEN' AND normalized_wa = $1 ORDER BY last_seen_at DESC LIMIT 1",
-      [wa]
-    )).rows;
-  }
-  if (foundRows.length === 0 && resi) {
+  if (resi) {
     foundRows = (await query(
       "SELECT * FROM cod_unmatched_shipments WHERE resolution_status = 'OPEN' AND LOWER(resi_number) = LOWER($1) ORDER BY last_seen_at DESC LIMIT 1",
       [resi]
     )).rows;
   }
+  if (foundRows.length === 0 && wa) {
+    foundRows = (await query(
+      "SELECT * FROM cod_unmatched_shipments WHERE resolution_status = 'OPEN' AND normalized_wa = $1 ORDER BY last_seen_at DESC LIMIT 5",
+      [wa]
+    )).rows;
+  }
   if (foundRows.length === 0) return null;
-  const u = foundRows[0];
-  const cfg = await getCodWebhookConfig();
+
+  const oDateMs = new Date(`${toWibYmd(order.order_date)}T00:00:00Z`).getTime();
+  const isOrderCod = String(order.payment_method || "").toUpperCase() === "COD";
+  const u = foundRows.find((cand) => {
+    if (order.resi_number && cand.resi_number && String(order.resi_number).toLowerCase() !== String(cand.resi_number).toLowerCase()) {
+      return false;
+    }
+    const candPayCod = Number(cand.cod_amount || 0) > 0;
+    if (isOrderCod !== candPayCod) return false;
+    const candMs = cand.order_created_at ? new Date(cand.order_created_at).getTime() : new Date(cand.first_seen_at).getTime();
+    if (Math.abs(candMs - oDateMs) / 86400000 > winDays) return false;
+    return true;
+  });
+  if (!u) return null;
+
+  const rawPayload = typeof u.raw_payload === "string" ? JSON.parse(u.raw_payload) : (u.raw_payload || {});
+  const reNorm = normalizeIncomingItem(rawPayload);
   const norm = {
     external_order_id: u.external_order_id,
     resi_number: u.resi_number,
     courier: u.courier,
     raw_status: u.raw_status,
     mapped_status: u.mapped_status,
-    shipping_price: Number(u.shipping_price || 0) > 0 ? Number(u.shipping_price) : null,
-    estimated_price: Number(u.estimated_price || 0) > 0 ? Number(u.estimated_price) : null,
+    shipping_price: reNorm.shipping_price ?? (Number(u.shipping_price || 0) > 0 ? Number(u.shipping_price) : null),
+    cod_fee: reNorm.cod_fee ?? null,
+    estimated_price: reNorm.estimated_price ?? (Number(u.estimated_price || 0) > 0 ? Number(u.estimated_price) : null),
     last_status_change: u.last_status_change
   };
   const applied = await applyMatchedOrderUpdate(order, norm, cfg, actor || { username: "auto_catchup", role: "system" }, "AUTO_CATCHUP", "WHATSAPP");
@@ -651,6 +735,54 @@ async function linkUnmatchedToOrder(unmatchedId, orderId, actor) {
   return { unmatched: resolved, order: applied.saved };
 }
 
+function inferItemsFromMengantarDesc(goodsDesc, qtyHint, weightKg, grossAmount, skus) {
+  if (!Array.isArray(skus) || skus.length === 0) return [];
+  const desc = String(goodsDesc || "").trim();
+  const descLow = desc.toLowerCase();
+
+  let qty = Number(qtyHint) > 0 ? parseInt(qtyHint, 10) : 0;
+  if (!qty) {
+    const mParen = desc.match(/\((\d+)\)/);
+    const mPrefix = desc.match(/\b(\d+)\s*x\b/i);
+    if (mParen) qty = parseInt(mParen[1], 10);
+    else if (mPrefix) qty = parseInt(mPrefix[1], 10);
+  }
+  qty = Math.max(1, qty || 1);
+
+  const flavor = /tidak\s*pedas|non\s*pedas|\bori\b|original/i.test(descLow)
+    ? "ORI"
+    : /ekstra|extra|\bxp\b/i.test(descLow)
+      ? "EKS"
+      : "PEDAS";
+
+  let size = null;
+  if (/500\s*g|0[.,]5\s*kg/i.test(descLow)) size = "500G";
+  else if (/250\s*g/i.test(descLow)) size = "250G";
+  else if (/100\s*g/i.test(descLow)) size = "100G";
+  else if (Number(weightKg) > 0) {
+    const unitKg = Number(weightKg) / qty;
+    if (unitKg >= 0.4) size = "500G";
+    else if (unitKg >= 0.18) size = "250G";
+    else size = "100G";
+  } else if (Number(grossAmount) > 0) {
+    const unitPrice = Number(grossAmount) / qty;
+    if (unitPrice >= 45000) size = "500G";
+    else if (unitPrice >= 20000) size = "250G";
+    else size = "100G";
+  } else {
+    size = "250G";
+  }
+
+  const targetCode = `${flavor}_${size}`;
+  const sku =
+    skus.find((s) => s.sku_code === targetCode) ||
+    skus.find((s) => s.sku_code === `PEDAS_${size}`) ||
+    skus.find((s) => String(s.pack_size || "").toUpperCase() === size) ||
+    skus[0];
+
+  return sku ? [{ sku_code: sku.sku_code, qty, bonus_type: "REGULAR" }] : [];
+}
+
 async function createOrderFromUnmatched(unmatchedId, actor) {
   const u = (await query("SELECT * FROM cod_unmatched_shipments WHERE id = $1", [unmatchedId])).rows[0];
   if (!u) throw Object.assign(new Error("Data paket tidak ditemukan."), { status: 404 });
@@ -658,12 +790,28 @@ async function createOrderFromUnmatched(unmatchedId, actor) {
     throw Object.assign(new Error(`Paket ini sudah dihubungkan ke pesanan ${u.resolved_order_ext_id}.`), { status: 409 });
   }
 
-  const shippingCost = Number(u.shipping_price || 0);
-  const estPrice = Number(u.estimated_price || 0);
-  const codFee = estPrice > shippingCost ? Math.round(estPrice - shippingCost) : undefined;
+  const rawPayload = typeof u.raw_payload === "string" ? JSON.parse(u.raw_payload) : (u.raw_payload || {});
+  const reNorm = normalizeIncomingItem(rawPayload);
+  const shippingCost = reNorm.shipping_price ?? Number(u.shipping_price || 0);
+  const estPrice = reNorm.estimated_price ?? Number(u.estimated_price || 0);
+  const codFee =
+    reNorm.cod_fee !== null && reNorm.cod_fee !== undefined
+      ? reNorm.cod_fee
+      : estPrice > shippingCost
+        ? Math.round(estPrice - shippingCost)
+        : undefined;
   const gross = Number(u.cod_amount || 0) > 0 ? Number(u.cod_amount) : Number(u.goods_amount || 0);
   const payMethod = Number(u.cod_amount || 0) > 0 ? "COD" : "BANK_TRANSFER";
   const orderDate = toWibYmd(u.order_created_at || u.first_seen_at);
+
+  const skus = await getActiveSkus();
+  const detectedItems = inferItemsFromMengantarDesc(
+    u.goods_desc,
+    reNorm.qty || rawPayload.QTY,
+    u.weight_kg,
+    gross,
+    skus
+  );
 
   const created = await orderSvc.createOrder({
     channel_code: payMethod === "COD" ? "WA_COD" : "WA_TF",
@@ -678,7 +826,7 @@ async function createOrderFromUnmatched(unmatchedId, actor) {
     resi_number: u.resi_number || "",
     mengantar_order_id: u.external_order_id || null,
     tracking_status_raw: u.raw_status || null,
-    items_summary: u.goods_desc || `${Number(u.weight_kg || 0)} Kg`,
+    ...(detectedItems.length > 0 ? { items: detectedItems } : { items_summary: u.goods_desc || `${Number(u.weight_kg || 0)} Kg` }),
     total_weight_kg: Number(u.weight_kg || 0),
     gross_amount: gross,
     shipping_cost: shippingCost,
@@ -696,6 +844,7 @@ async function createOrderFromUnmatched(unmatchedId, actor) {
     raw_status: u.raw_status,
     mapped_status: u.mapped_status,
     shipping_price: shippingCost > 0 ? shippingCost : null,
+    cod_fee: codFee ?? null,
     estimated_price: estPrice > 0 ? estPrice : null,
     last_status_change: u.last_status_change
   };
@@ -736,15 +885,33 @@ async function rematchAllOpenUnmatched(actor) {
 
 async function getCodReceivablesReport({ statusFilter = "UNSETTLED", courierFilter = "ALL", search = "" } = {}) {
   const cfg = await getCodWebhookConfig();
-  const rows = (await query(
-    `SELECT * FROM orders
-     WHERE payment_method = 'COD'
-       AND finance_status <> 'VOID'
-       AND delivery_status <> 'RTS'
-       AND delivery_status <> 'CANCELLED'
-     ORDER BY order_date DESC, created_at DESC
-     LIMIT 1000`
-  )).rows;
+  // K-COD3: Isolasi khusus WA COD (tidak mencampur Shopee/TikTok COD) dan pisahkan UNSETTLED agar tidak terpotong LIMIT
+  const needSettled = statusFilter === "SETTLED" || statusFilter === "ALL";
+  const [unsettledRes, settledRes] = await Promise.all([
+    query(
+      `SELECT * FROM orders
+       WHERE payment_method = 'COD'
+         AND parent_channel = 'WHATSAPP'
+         AND finance_status <> 'SETTLED'
+         AND finance_status <> 'VOID'
+         AND delivery_status <> 'RTS'
+         AND delivery_status <> 'CANCELLED'
+       ORDER BY order_date DESC, created_at DESC`
+    ),
+    needSettled
+      ? query(
+          `SELECT * FROM orders
+           WHERE payment_method = 'COD'
+             AND parent_channel = 'WHATSAPP'
+             AND finance_status = 'SETTLED'
+             AND delivery_status <> 'RTS'
+             AND delivery_status <> 'CANCELLED'
+           ORDER BY order_date DESC, created_at DESC
+           LIMIT 500`
+        )
+      : Promise.resolve({ rows: [] })
+  ]);
+  const rows = [...unsettledRes.rows, ...settledRes.rows];
 
   const warnMin = Math.max(1, Number(cfg.aging_warn_min_days ?? 8));
   const macetGt = Math.max(warnMin, Number(cfg.aging_macet_gt_days ?? 14));

@@ -62,10 +62,11 @@
       }
       throw err;
     }
-    const { kpi, rows, unmatchedOpenCount, logStats, config, mengantarConfigured, mengantarWebhookSecretConfigured, webhookSecretValue } = data;
+    const { kpi, rows, unmatchedOpenCount, logStats, config, mengantarConfigured, mengantarWebhookSecretConfigured, webhookSecretConfigured, webhookSecretValue } = data;
     const webhookBase = `${window.location.origin}/api/webhooks/cod-status`;
     const webhookUrl = webhookSecretValue ? `${webhookBase}?secret=${webhookSecretValue}` : webhookBase;
     const mengantarWebhookUrl = `${window.location.origin}/webhook`;
+    const authInsecureAutoSettle = config.delivered_settlement_mode === "AUTO_SETTLE" && config.webhook_auth_mode !== "STRICT" && !mengantarWebhookSecretConfigured && !webhookSecretConfigured;
 
     const warnMin = Number(config.aging_warn_min_days ?? 8);
     const macetGt = Number(config.aging_macet_gt_days ?? 14);
@@ -136,6 +137,7 @@
           <span>Batas Hari: <b>Umur ${warnMin}–${macetGt} hr · Macet &gt; ${macetGt} hr · Tidak Update &gt; ${staleGt} hr</b></span>
           <span>Kuota Log Disk: <b>${logStats.count} / ${logStats.maxRows} baris</b> (Retensi ${logStats.retentionDays} hari)</span>
         </div>
+        ${authInsecureAutoSettle ? `<div class="error-box" style="margin-top:8px;font-size:11.5px">⚠️ <b>Peringatan Keamanan:</b> Mode <b>Auto-Settle</b> aktif saat Keamanan Webhook masih <b>Fleksibel</b> tanpa Secret/Signature. Aktifkan Mode Ketat &amp; isi Webhook Secret di Pengaturan.</div>` : ""}
       </div>
 
       <div class="kpi-grid cod-kpi-grid" style="margin-bottom:14px">
@@ -233,7 +235,8 @@
           <div><label>Tidak Update Resi &gt; (Hari)</label><input name="stale_tracking_gt_days" type="number" min="1" max="90" value="${staleGt}" /><div class="hint" style="font-size:10.5px">Default: 5 (ON GOING tanpa update &gt; ${staleGt} hr)</div></div>
           <div><label>Rentang Hari Pencocokan WA (hari)</label><input name="match_window_days" type="number" min="7" max="180" value="${config.match_window_days || 45}" /></div>
 
-          <div class="full" style="border-top:1px solid var(--border);padding-top:10px;margin-top:2px"><b>🔗 Kredensial API Mengantar &amp; Keamanan Webhook</b></div>
+          ${can("users") ? `
+          <div class="full" style="border-top:1px solid var(--border);padding-top:10px;margin-top:2px"><b>🔗 Kredensial API Mengantar &amp; Keamanan Webhook (Khusus Owner)</b></div>
           <div class="full"><label>MENGANTAR API KEY ${mengantarConfigured ? "(✔ Tersimpan)" : "(Belum diisi)"}</label><input name="mengantarApiKey" type="password" placeholder="Kosongkan jika tidak ingin mengubah API Key Mengantar..." /></div>
           <div><label>Mengantar Webhook Secret (<code>x-signature</code>) ${mengantarWebhookSecretConfigured ? "✔" : ""}</label><input name="mengantarWebhookSecret" type="password" placeholder="Webhook Secret dari dashboard Mengantar..." /></div>
           <div><label>Mode Keamanan Webhook</label><select name="webhook_auth_mode">
@@ -246,7 +249,7 @@
               <input name="webhookInboundSecret" id="inpCodSecret" value="${esc(webhookSecretValue || "")}" placeholder="Kosongkan atau klik Generate Token" />
               <button type="button" class="btn btn-secondary" id="btnGenSecret">🔑 Generate</button>
             </div>
-          </div>
+          </div>` : ""}
           <div class="full"><label class="conn-check"><input type="checkbox" name="auto_fetch_mengantar_detail" ${config.auto_fetch_mengantar_detail !== false ? "checked" : ""} /><span>Otomatis panggil <code>GET /order?order_id=...</code> ke Mengantar saat webhook hanya mengirim data ringkas</span></label></div>
           <div class="full"><label class="conn-check"><input type="checkbox" name="update_shipping_and_fee" ${config.update_shipping_and_fee ? "checked" : ""} /><span>Otomatis update Ongkir (<code>price</code>) &amp; Fee COD (<code>estimatedPrice - price</code>) dari Mengantar</span></label></div>
           <div class="full"><label class="conn-check"><input type="checkbox" name="auto_create_rts_loss" ${config.auto_create_rts_loss ? "checked" : ""} /><span>Otomatis tandai order VOID &amp; buat catatan kerugian RTS saat status RTS</span></label></div>
@@ -265,7 +268,8 @@
         }) }
       ]);
       const mb = $("#modalBody");
-      $("#btnGenSecret", mb).onclick = () => { $("#inpCodSecret", mb).value = genSecret(); };
+      const btnGen = $("#btnGenSecret", mb);
+      if (btnGen) btnGen.onclick = () => { $("#inpCodSecret", mb).value = genSecret(); };
       $$("[data-pick-mode]", mb).forEach((card) => {
         card.onclick = () => {
           selectedMode = card.dataset.pickMode;
@@ -286,11 +290,12 @@
     $("#btnQuickOpenModeSettings", body).onclick = openCodSettingsModal;
 
     $("#btnSyncMengantar", body).onclick = () => {
+      const rRange = ODA.resolveRange();
       openModal("🔄 Tarik & Sinkronisasi Order dari API Mengantar", `
         <p class="hint" style="margin-top:0">Mengambil daftar order langsung dari <code>api-public.mengantar.com</code> memakai pagination cursor, lalu mencocokkan via Resi, Order ID, atau Nomor WhatsApp.</p>
         <div class="form-grid" id="mengantarSyncForm">
-          <div><label>Dari Tanggal (WIB)</label><input type="date" name="since" value="${state.since}" /></div>
-          <div><label>Sampai Tanggal (WIB)</label><input type="date" name="until" value="${state.until}" /></div>
+          <div><label>Dari Tanggal (WIB)</label><input type="date" name="since" value="${rRange.since}" /></div>
+          <div><label>Sampai Tanggal (WIB)</label><input type="date" name="until" value="${rRange.until}" /></div>
           <div><label>Filter Kurir</label><select name="courier">
             <option value="ALL">Semua Kurir</option>
             <option value="JT">J&amp;T (JT)</option>
@@ -556,7 +561,7 @@
     $$("[data-unm-create]", subBody).forEach((b) => {
       b.onclick = () => withBtn(b, async () => {
         const r = await api(`/finance/unmatched-shipments/${b.dataset.unmCreate}/create-order`, { method: "POST" });
-        toast(`Order ${r.order.external_order_id} berhasil dibuat 1-klik dari data Mengantar.`);
+        toast(`Order ${r.order.external_order_id} dibuat (${r.order.items_summary || "SKU otomatis"}). Dapat diedit di Operasional Order.`);
         await renderPiutangCod(parentBody);
       });
     });
