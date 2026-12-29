@@ -551,7 +551,11 @@ async function cleanupWebhookLogs(cfgOverride = null) {
     );
     if (oldIds.rows.length > 0) {
       const ids = oldIds.rows.map((r) => r.id);
-      await query("DELETE FROM webhook_logs WHERE id = ANY($1)", [ids]);
+      for (let i = 0; i < ids.length; i += 500) {
+        const chunk = ids.slice(i, i + 500);
+        const ph = chunk.map((_, idx) => `$${idx + 1}`).join(",");
+        await query(`DELETE FROM webhook_logs WHERE id IN (${ph})`, chunk);
+      }
       trimmed = ids.length;
     }
   }

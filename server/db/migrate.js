@@ -79,6 +79,13 @@ const DEFAULT_SETTINGS = {
     retention_days: 14,
     skip_duplicate_noop_logs: true
   },
+  audit_log_config: {
+    max_rows: 1000,
+    retention_days: 30,
+    store_payload_diff: false,
+    mirror_to_sheets: false,
+    sheets_max_rows: 200
+  },
   wa_manual_presets: {
     images: [
       { label: "Gambar 1", url: "https://drive.google.com/file/d/12rqhQd2gC63DL8ADVnaXoMsRO3mSK6u-/view?usp=drive_link" },

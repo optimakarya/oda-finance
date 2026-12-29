@@ -166,6 +166,15 @@ async function recordAudit(executor, {
   beforeData = null,
   afterData = null
 }) {
+  let auditSvc = null;
+  try {
+    auditSvc = require("../services/auditLogService");
+  } catch (_) {}
+  const cfg = auditSvc ? await auditSvc.getAuditLogConfig().catch(() => auditSvc.getCachedAuditConfig()) : { store_payload_diff: false };
+  const storeDiff = Boolean(cfg.store_payload_diff);
+  const storedBefore = storeDiff && beforeData ? beforeData : null;
+  const storedAfter = storeDiff && afterData ? afterData : null;
+
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   const db = executor && typeof executor.query === "function" ? executor : getPool();
@@ -183,10 +192,11 @@ async function recordAudit(executor, {
       entityTable,
       String(entityId),
       changeSummary,
-      beforeData ? JSON.stringify(beforeData) : null,
-      afterData ? JSON.stringify(afterData) : null
+      storedBefore ? JSON.stringify(storedBefore) : null,
+      storedAfter ? JSON.stringify(storedAfter) : null
     ]
   );
+  if (auditSvc) auditSvc.triggerThrottledAuditCleanup();
   return {
     id,
     created_at: now,
@@ -196,8 +206,8 @@ async function recordAudit(executor, {
     entity_table: entityTable,
     entity_id: String(entityId),
     change_summary: changeSummary,
-    before_data: beforeData,
-    after_data: afterData
+    before_data: storedBefore,
+    after_data: storedAfter
   };
 }
 

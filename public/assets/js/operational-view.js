@@ -76,6 +76,12 @@
     body.innerHTML = `
       <div class="filter-row">
         <input id="fSearch" placeholder="Cari ID, nama, WA, resi..." style="min-width:220px" />
+        <select id="fSearchRange" title="Rentang waktu otomatis saat kolom pencarian diisi">
+          <option value="MAX">🌐 Cari: Hari Maksimal (Semua Data)</option>
+          <option value="90D">📅 Cari: 90 Hari Terakhir</option>
+          <option value="30D">📅 Cari: 30 Hari Terakhir</option>
+          <option value="GLOBAL">📅 Cari: Sesuai Filter Tanggal Atas</option>
+        </select>
         <select id="fChan">${channelOpts}</select>
         <select id="fStat">
           <option value="ALL">Semua Status Finance</option>
@@ -86,7 +92,7 @@
         </select>
         <button class="btn btn-secondary" id="fGo">🔍 Filter</button>
       </div>
-      <div class="table-wrap" id="ordersTableWrap"></div>`;
+      <div class="orders-sheet-frame" id="ordersTableWrap"></div>`;
 
     if (pendingChannelFilter && $("#fChan", body)) {
       $("#fChan", body).value = pendingChannelFilter;
@@ -94,14 +100,43 @@
     }
 
     const load = async () => {
-      const qs = `${rangeQS()}&channel=${$("#fChan", body).value}&finance_status=${$("#fStat", body).value}&search=${encodeURIComponent($("#fSearch", body).value.trim())}`;
+      const searchVal = $("#fSearch", body).value.trim();
+      const searchRange = $("#fSearchRange", body).value;
+      let dateQS = rangeQS();
+      let isCrossDateSearch = false;
+      if (searchVal) {
+        if (searchRange === "MAX") {
+          dateQS = `since=2020-01-01&until=${today()}`;
+          isCrossDateSearch = true;
+        } else if (searchRange === "90D") {
+          const d = new Date();
+          d.setDate(d.getDate() - 89);
+          dateQS = `since=${h.ymd(d)}&until=${today()}`;
+          isCrossDateSearch = true;
+        } else if (searchRange === "30D") {
+          const d = new Date();
+          d.setDate(d.getDate() - 29);
+          dateQS = `since=${h.ymd(d)}&until=${today()}`;
+          isCrossDateSearch = true;
+        }
+      }
+      const qs = `${dateQS}&channel=${$("#fChan", body).value}&finance_status=${$("#fStat", body).value}&search=${encodeURIComponent(searchVal)}`;
       const { orders } = await api(`/orders?${qs}`);
       const showFin = can("orders_financial");
 
       $("#ordersTableWrap", body).innerHTML = `
-        <div class="hint" style="padding:8px 12px;border-bottom:1px solid var(--border);background:var(--sub);display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px">
-          <span>⚡ <b>Mode Spreadsheet Aktif:</b> Klik sel untuk pilih · Double-click / ketik langsung untuk edit · <b>Tab / Enter / Panah</b> pindah sel · <b>Ctrl+C / Ctrl+V</b> copy-paste (mendukung tempel banyak sel dari Excel/Sheets)</span>
+        <div class="orders-frame-bar">
+          <span class="hint" style="font-size:11.5px">
+            ⚡ <b>Mode Spreadsheet Aktif:</b> Klik sel · Double-click edit · <b>Tab / Enter / Panah</b> · <b>Ctrl+C / Ctrl+V</b>
+            ${isCrossDateSearch ? `<span class="badge b-settled" style="margin-left:6px">🌐 Pencarian Lintas Tanggal (${orders.length} hasil)</span>` : ""}
+          </span>
+          <div style="display:flex;gap:6px;align-items:center">
+            <button type="button" class="link-chip" id="btnScrollLeft">◀ Geser Kiri</button>
+            <button type="button" class="link-chip" id="btnScrollRight">Geser Kanan ▶</button>
+          </div>
         </div>
+        <div class="orders-top-scroll" id="ordersTopScroll"><div id="ordersTopScrollSpacer"></div></div>
+        <div class="orders-sheet-scroll" id="ordersSheetScroll">
         <table id="ordersSheetTable">
         <thead><tr>
           <th>Aksi</th><th>Tanggal</th><th>Channel</th><th>Pelanggan</th><th>WhatsApp</th><th>Alamat</th><th>Item / SKU</th>
@@ -117,6 +152,7 @@
           return `<tr>
             <td><div class="row-actions">
               <button class="icon-btn" data-edit="${o.id}" title="Edit lengkap">✏️</button>
+              ${(o.mengantar_order_id || o.resi_number) ? `<button class="icon-btn" data-track-order="${esc(o.mengantar_order_id || "")}" data-track-resi="${esc(o.resi_number || "")}" title="🚚 Tracking Live Mengantar">🚚</button>` : ""}
               ${o.delivery_status !== "RTS" ? `<button class="icon-btn" data-rts="${o.id}" title="Tandai RTS">📦</button>` : ""}
               <button class="icon-btn" data-del="${o.id}" title="Hapus" style="color:var(--coral)">🗑️</button>
             </div></td>
@@ -141,10 +177,49 @@
             ${sc("external_order_id", "text", o.external_order_id, `<b>${esc(o.external_order_id)}</b>`)}
           </tr>`;
         }).join("") || `<tr><td colspan="${showFin ? 16 : 15}" style="text-align:center;padding:24px" class="hint">Belum ada pesanan pada rentang tanggal ini.</td></tr>`}</tbody>
-      </table>`;
+      </table></div>`;
+
+      const topSc = $("#ordersTopScroll", body);
+      const sheetSc = $("#ordersSheetScroll", body);
+      const spacer = $("#ordersTopScrollSpacer", body);
+      const tbl = $("#ordersSheetTable", body);
+      if (topSc && sheetSc && spacer && tbl) {
+        const syncWidth = () => { spacer.style.width = `${tbl.scrollWidth}px`; };
+        syncWidth();
+        let lock = false;
+        topSc.onscroll = () => { if (lock) return; lock = true; sheetSc.scrollLeft = topSc.scrollLeft; lock = false; };
+        sheetSc.onscroll = () => { if (lock) return; lock = true; topSc.scrollLeft = sheetSc.scrollLeft; lock = false; };
+        $("#btnScrollLeft", body).onclick = () => { sheetSc.scrollBy({ left: -320, behavior: "smooth" }); };
+        $("#btnScrollRight", body).onclick = () => { sheetSc.scrollBy({ left: 320, behavior: "smooth" }); };
+      }
 
       const map = Object.fromEntries(orders.map((o) => [o.id, o]));
       $$("[data-edit]", body).forEach((b) => b.onclick = () => openEditOrderModal(map[b.dataset.edit], load));
+      $$("[data-track-order]", body).forEach((b) => {
+        b.onclick = () => withBtn(b, async () => {
+          const oid = b.dataset.trackOrder;
+          const resi = b.dataset.trackResi;
+          const qsTrack = oid ? `order_id=${encodeURIComponent(oid)}` : `tracking_id=${encodeURIComponent(resi)}`;
+          const { order: m } = await api(`/finance/mengantar/track?${qsTrack}`);
+          if (!m) return toast("Order tidak ditemukan di Mengantar.");
+          const proofs = (m.proofHistory || []).map((p) => `
+            <div style="margin-bottom:8px">
+              <div class="hint">${esc(p.status)} · ${esc(p.date || "")}</div>
+              ${p.photo ? `<a href="${esc(p.photo)}" target="_blank" rel="noopener"><img src="${esc(p.photo)}" style="max-width:220px;border-radius:8px;border:1px solid var(--border);margin-top:4px" /></a>` : ""}
+              ${p.video ? `<div style="margin-top:4px"><a href="${esc(p.video)}" target="_blank" rel="noopener" class="link-chip">🎥 Buka Video Bukti</a></div>` : ""}
+            </div>`).join("");
+          const hist = (m.history || []).slice().reverse().map((hItem) => `
+            <div class="track-step">
+              <div class="track-dot"></div>
+              <div><b>${esc(hItem.date || "")}</b> ${hItem.code ? `<span class="badge b-ch">${esc(hItem.code)}</span>` : ""}<div class="hint">${esc(hItem.desc || "")} ${hItem.location ? `(${esc(hItem.location)})` : ""}</div>${hItem.proofUrl ? `<div style="margin-top:4px"><a href="${esc(hItem.proofUrl)}" target="_blank" rel="noopener"><img src="${esc(hItem.proofUrl)}" style="max-width:190px;border-radius:8px;border:1px solid var(--border)" /></a></div>` : ""}</div>
+            </div>`).join("");
+          openModal(`🚚 Tracking Live Mengantar — ${esc(m.cnote_no || m.ORDER_ID)}`, `
+            <div class="hint" style="margin-bottom:10px">Kurir: <b>${esc(m.courier || "—")}</b> · Status: <b>${esc(m.status || "—")}</b> · Penerima: <b>${esc(m.RECEIVER_NAME || "—")}</b></div>
+            ${proofs ? `<div style="margin-bottom:12px"><b>📸 Bukti Pengiriman:</b>${proofs}</div>` : ""}
+            <div style="max-height:300px;overflow-y:auto">${hist || `<div class="hint">Belum ada riwayat scan kurir.</div>`}</div>
+          `, [{ label: "Tutup", cls: "btn-secondary", onClick: closeModal }]);
+        });
+      });
       $$("[data-rts]", body).forEach((b) => b.onclick = () => openMarkRtsModal(map[b.dataset.rts], load));
       $$("[data-del]", body).forEach((b) => b.onclick = () => {
         const o = map[b.dataset.del];
@@ -161,6 +236,7 @@
     $("#fGo", body).onclick = load;
     $("#fChan", body).onchange = load;
     $("#fStat", body).onchange = load;
+    $("#fSearchRange", body).onchange = () => { if ($("#fSearch", body).value.trim()) load(); };
     $("#fSearch", body).onkeydown = (e) => { if (e.key === "Enter") load(); };
     await load();
   }

@@ -16,6 +16,7 @@ const ext = require("../services/externalServices");
 const n8n = require("../services/n8nWebhook");
 const codWebhook = require("../services/codWebhookService");
 const mengantar = require("../services/mengantarService");
+const auditLogSvc = require("../services/auditLogService");
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
@@ -837,42 +838,45 @@ router.delete("/opex/:id", requirePermission("finance"), wrap(async (req, res) =
 }));
 
 const SKU_COLS = ["sku_code", "variant_name", "pack_size", "weight_kg", "default_price", "hpp_product", "hpp_packaging", "effective_from", "is_active"];
-router.get("/skus", requirePermission("settings"), wrap(async (req, res) => res.json({ rows: await getActiveSkus() })));
-router.post("/skus", requirePermission("settings"), wrap(async (req, res) => {
+router.get("/skus", requirePermission("finance", "settings"), wrap(async (req, res) => res.json({ rows: await getActiveSkus() })));
+router.post("/skus", requirePermission("finance", "settings"), wrap(async (req, res) => {
   const row = pickColumns(req.body || {}, SKU_COLS);
   row.sku_code = String(row.sku_code || "").toUpperCase().replace(/\s+/g, "_");
   row.effective_from = row.effective_from || today();
   row.is_active = row.is_active !== false && row.is_active !== "false";
   res.status(201).json({ row: await createRecord("products_sku", row, req.user, `Tambah SKU ${row.sku_code}`) });
 }));
-router.put("/skus/:id", requirePermission("settings"), wrap(async (req, res) => {
+router.put("/skus/:id", requirePermission("finance", "settings"), wrap(async (req, res) => {
   const row = pickColumns(req.body || {}, SKU_COLS);
   if (row.is_active !== undefined) row.is_active = row.is_active !== false && row.is_active !== "false";
   res.json({ row: await updateRecord("products_sku", req.params.id, row, req.user) });
 }));
-router.delete("/skus/:id", requirePermission("settings"), wrap(async (req, res) => {
+router.delete("/skus/:id", requirePermission("finance", "settings"), wrap(async (req, res) => {
   await deleteRecord("products_sku", req.params.id, req.user);
   res.json({ success: true });
 }));
 
 // ============ INGREDIENT PRICES & AUTO-HPP ============
-router.get("/ingredients/hpp-logs", requirePermission("settings"), wrap(async (req, res) => {
+router.get("/ingredients/hpp-logs", requirePermission("finance", "settings"), wrap(async (req, res) => {
   res.json(await ingredientHpp.getIngredientHppDashboardData());
 }));
 
-router.post("/ingredients/hpp-logs", requirePermission("settings"), wrap(async (req, res) => {
+router.post("/ingredients/hpp-logs", requirePermission("finance", "settings"), wrap(async (req, res) => {
   const result = await ingredientHpp.upsertIngredientPriceLog(req.body || {}, req.user);
   res.status(201).json(result);
 }));
 
-router.delete("/ingredients/hpp-logs/:id", requirePermission("settings"), wrap(async (req, res) => {
+router.delete("/ingredients/hpp-logs/:id", requirePermission("finance", "settings"), wrap(async (req, res) => {
   res.json(await ingredientHpp.deleteIngredientPriceLog(req.params.id, req.user));
 }));
 
 // ============ SETTINGS, USERS, CONNECTIONS ============
 router.get("/settings", requirePermission("settings"), wrap(async (req, res) => res.json(await getSettingsMap())));
-router.put("/settings/:key", requirePermission("settings"), wrap(async (req, res) => {
+router.put("/settings/:key", requirePermission("finance", "settings"), wrap(async (req, res) => {
   const key = req.params.key;
+  if (!hasPermission(req.user, "settings") && key !== "recipe_bom") {
+    return res.status(403).json({ error: "Anda tidak memiliki izin mengubah pengaturan ini." });
+  }
   const allowed = ["aggregator_fees", "marketplace_fees", "operational_costs", "ad_tax_and_attribution", "wa_manual_presets", "monthly_targets", "recipe_bom", "ad_daily_slots", "cod_webhook_config"];
   if (!allowed.includes(key)) return res.status(400).json({ error: "Kunci pengaturan tidak valid." });
   const before = (await getSettingsMap())[key];
@@ -1051,7 +1055,51 @@ router.post("/backup/full-resync", requirePermission("backup"), wrap(async (req,
   res.json({ success: true, counts });
 }));
 router.get("/audit-logs", requirePermission("audit"), wrap(async (req, res) => {
-  res.json({ rows: (await query("SELECT id, created_at, actor_username, actor_role, action_type, entity_table, entity_id, change_summary, sheets_synced FROM audit_logs ORDER BY created_at DESC LIMIT 300")).rows });
+  const [rowsRes, cntRes, cfg] = await Promise.all([
+    query("SELECT id, created_at, actor_username, actor_role, action_type, entity_table, entity_id, change_summary, sheets_synced, (before_data IS NOT NULL OR after_data IS NOT NULL) AS has_diff FROM audit_logs ORDER BY created_at DESC LIMIT 300"),
+    query("SELECT COUNT(*) AS cnt FROM audit_logs"),
+    auditLogSvc.getAuditLogConfig(true)
+  ]);
+  const rows = rowsRes.rows;
+  const approxKb = Math.round(rows.reduce((s, r) => s + String(r.change_summary || "").length + 180, 0) / 1024);
+  res.json({
+    rows,
+    stats: {
+      count: Number(cntRes.rows[0]?.cnt || 0),
+      maxRows: cfg.max_rows,
+      retentionDays: cfg.retention_days,
+      approxKb
+    },
+    config: cfg
+  });
+}));
+
+router.put("/audit-logs/config", requirePermission("audit"), wrap(async (req, res) => {
+  const current = await auditLogSvc.getAuditLogConfig(true);
+  const b = req.body || {};
+  const next = auditLogSvc.normalizeAuditConfig({
+    max_rows: b.max_rows ?? current.max_rows,
+    retention_days: b.retention_days ?? current.retention_days,
+    store_payload_diff: b.store_payload_diff !== undefined ? Boolean(b.store_payload_diff && b.store_payload_diff !== "false") : current.store_payload_diff,
+    mirror_to_sheets: b.mirror_to_sheets !== undefined ? Boolean(b.mirror_to_sheets && b.mirror_to_sheets !== "false") : current.mirror_to_sheets,
+    sheets_max_rows: b.sheets_max_rows ?? current.sheets_max_rows
+  });
+  await query(
+    `INSERT INTO system_settings (setting_key, setting_value, updated_at) VALUES ('audit_log_config', $1, NOW())
+     ON CONFLICT (setting_key) DO UPDATE SET setting_value = EXCLUDED.setting_value, updated_at = NOW()`,
+    [JSON.stringify(next)]
+  );
+  auditLogSvc.setCachedAuditConfig(next);
+  res.json({ success: true, config: next });
+}));
+
+router.post("/audit-logs/cleanup", requirePermission("audit"), wrap(async (req, res) => {
+  if (req.body?.clearAll) {
+    const del = await query("DELETE FROM audit_logs");
+    return res.json({ success: true, deletedAll: del.rowCount || 0 });
+  }
+  const result = await auditLogSvc.cleanupAuditLogs();
+  res.json({ success: true, ...result });
 }));
 
 // ============ META ADS ============

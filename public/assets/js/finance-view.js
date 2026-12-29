@@ -3,7 +3,7 @@
   const { api, h, state, rangeQS, withBtn, toast, openModal, closeModal, confirmDialog, formFields, readForm, can } = ODA;
   const { $, $$, esc, rp, fmtDate, today, CHANNEL_LABEL, channelBadge } = h;
   let finTab = "settle";
-  let setTab = "ingredients";
+  let setTab = "fees";
   let adsTab = "ALL";
 
   // ===================== 1. FINANCE WORKSPACE =====================
@@ -19,6 +19,7 @@
         <button class="tab ${finTab === "verify" ? "active" : ""}" data-t="verify">✅ Verifikasi Transfer WA</button>
         <button class="tab ${finTab === "rts" ? "active" : ""}" data-t="rts">📦 Paket Return (RTS)</button>
         <button class="tab ${finTab === "opex" ? "active" : ""}" data-t="opex">🧾 Buku Kas OPEX</button>
+        <button class="tab ${finTab === "hpp" ? "active" : ""}" data-t="hpp">🥜 Harga Bahan &amp; Master HPP</button>
         <button class="tab ${finTab === "aging" ? "active" : ""}" data-t="aging">⏳ Piutang COD</button>
       </div>
       <div id="finBody"></div>`;
@@ -28,6 +29,7 @@
     else if (finTab === "verify") await renderVerifyTransfer(body);
     else if (finTab === "rts") await renderRtsCrud(body);
     else if (finTab === "opex") await renderOpexCrud(body);
+    else if (finTab === "hpp") await renderCombinedHppPanel(body);
     else if (finTab === "aging") await renderPiutangCod(body);
   };
 
@@ -1481,8 +1483,6 @@
     const availTabs = [];
     if (can("settings")) {
       availTabs.push(
-        { id: "ingredients", label: "🥜 Harga Bahan & HPP" },
-        { id: "sku", label: "📦 Master SKU & HPP" },
         { id: "fees", label: "⚖️ Tarif Fee & Atribusi Iklan" },
         { id: "wapresets", label: "💬 Template WA & Gambar" }
       );
@@ -1505,9 +1505,7 @@
       <div id="setBody" class="op-stage"></div>`;
     $$("#setTabs .tab", root).forEach((b) => b.onclick = () => { setTab = b.dataset.t; ODA.views.settings(root); });
     const body = $("#setBody", root);
-    if (setTab === "ingredients") await renderIngredientHpp(body);
-    else if (setTab === "sku") await renderSkuMaster(body, root);
-    else if (setTab === "fees") await renderFeeSettings(body);
+    if (setTab === "fees") await renderFeeSettings(body);
     else if (setTab === "wapresets") await renderWaPresetsSettings(body);
     else if (setTab === "conn") await renderConnections(body);
     else if (setTab === "users") await renderUsers(body);
@@ -1526,7 +1524,23 @@
     daun_jeruk: "🍃"
   };
 
-  async function renderIngredientHpp(body) {
+  async function renderCombinedHppPanel(body) {
+    body.innerHTML = `
+      <div style="display:flex;flex-direction:column;gap:18px">
+        <div id="hppIngBox"></div>
+        <div id="hppSkuBox" class="card panel"></div>
+      </div>`;
+    const ingBox = $("#hppIngBox", body);
+    const skuBox = $("#hppSkuBox", body);
+    const refreshAll = async () => {
+      await renderIngredientHpp(ingBox, refreshAll);
+      await renderSkuMaster(skuBox, ingBox);
+    };
+    await refreshAll();
+  }
+
+  async function renderIngredientHpp(body, onRefresh = null) {
+    const reload = onRefresh || (() => renderIngredientHpp(body));
     const data = await api("/ingredients/hpp-logs");
     const recipe = data.recipe || { yield_kg: 18, ingredients: [] };
     const logs = data.logs || [];
@@ -1760,7 +1774,7 @@
           const r = await api(`/ingredients/hpp-logs/${btn.dataset.delIng}`, { method: "DELETE" });
           state.bootstrap = await api("/bootstrap");
           toast(`Riwayat dihapus (${r.syncStats?.updatedOrdersCount || 0} pesanan disesuaikan).`);
-          await renderIngredientHpp(body);
+          await reload();
         });
       };
     });
@@ -1793,7 +1807,7 @@
           state.bootstrap = await api("/bootstrap");
           toast(`Resep disimpan! ${out.syncStats?.updatedOrdersCount || 0} pesanan diperbarui.`);
           closeModal();
-          await renderIngredientHpp(body);
+          await reload();
         }) }
       ]);
     };
@@ -1816,12 +1830,12 @@
         replaceInputsMode = false;
         state.bootstrap = await api("/bootstrap");
         toast(`HPP tgl ${r.row.effective_date} diperbarui: Rp${Number(r.row.hpp_per_kg).toLocaleString("id-ID")}/kg (${r.syncStats.updatedOrdersCount} pesanan disesuaikan).`);
-        await renderIngredientHpp(body);
+        await reload();
       }, "Menghitung HPP...").catch(() => {});
     };
   }
 
-  async function renderSkuMaster(body, root) {
+  async function renderSkuMaster(body, ingSectionEl = null) {
     const { rows } = await api("/skus");
     const fields = [
       { name: "sku_code", label: "Kode SKU", placeholder: "PEDAS_250G" },
@@ -1856,9 +1870,7 @@
       </table></div>`;
     const map = Object.fromEntries(rows.map((s) => [s.id, s]));
     $("#btnJumpIng", body).onclick = () => {
-      setTab = "ingredients";
-      if (root) ODA.views.settings(root);
-      else renderIngredientHpp(body);
+      if (ingSectionEl) ingSectionEl.scrollIntoView({ behavior: "smooth", block: "start" });
     };
     $("#btnAddSku", body).onclick = () => openModal("Tambah SKU & HPP", formFields(fields), [
       { label: "Batal", cls: "btn-secondary", onClick: closeModal },
@@ -2463,19 +2475,72 @@
   }
 
   async function renderAuditLog(body) {
-    const { rows } = await api("/audit-logs");
+    const data = await api("/audit-logs");
+    const rows = data.rows || [];
+    const stats = data.stats || { count: rows.length, maxRows: 1000, retentionDays: 30, approxKb: 0 };
+    const cfg = data.config || { max_rows: 1000, retention_days: 30, store_payload_diff: false, mirror_to_sheets: false, sheets_max_rows: 200 };
+
     body.innerHTML = `
-      <div class="section-title" style="margin-top:0">📜 Audit Log Perubahan Data (Tercermin ke Tab audit_logs Google Sheets)</div>
+      <div class="section-title" style="margin-top:0;flex-wrap:wrap;gap:8px">
+        <span>📜 Audit Log Perubahan Data</span>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+          <span class="badge ${cfg.mirror_to_sheets ? "b-settled" : "b-est"}">${cfg.mirror_to_sheets ? `📗 Sync Sheets Aktif (Maks ${cfg.sheets_max_rows} baris)` : "🚫 Sync Sheets Dinonaktifkan (Hemat Kuota)"}</span>
+          <button class="btn btn-secondary" id="btnAuditCfg" style="font-size:12px">⚙️ Pengaman Disk &amp; Sheets</button>
+        </div>
+      </div>
+
+      <div class="filter-row" style="justify-content:space-between;margin-bottom:12px;background:var(--bg);padding:10px 12px;border-radius:10px;border:1px solid var(--border)">
+        <div class="hint" style="font-size:12px">
+          🛡️ <b>Pengaman Disk Audit:</b> <b>${stats.count} / ${stats.maxRows} baris</b> (~${stats.approxKb} KB) · Retensi <b>${stats.retentionDays} hari</b> · Detail JSON: <b>${cfg.store_payload_diff ? "ON" : "OFF (Hemat Disk)"}</b>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn btn-secondary" id="btnCleanAudit" style="font-size:12px">🧹 Bersihkan Log Lama</button>
+          <button class="btn btn-secondary" id="btnClearAudit" style="font-size:12px;color:var(--coral)">🗑️ Kosongkan Log</button>
+        </div>
+      </div>
+
       <div class="table-wrap"><table>
         <thead><tr><th>Waktu</th><th>User</th><th>Aksi</th><th>Tabel</th><th>Ringkasan Perubahan</th><th>Sheets</th></tr></thead>
         <tbody>${rows.map((a) => `<tr>
-          <td>${new Date(a.created_at).toLocaleString("id-ID")}</td>
+          <td style="white-space:nowrap">${new Date(a.created_at).toLocaleString("id-ID")}</td>
           <td><b>${esc(a.actor_username)}</b> <span class="hint">(${esc(a.actor_role)})</span></td>
           <td><span class="badge ${a.action_type === "DELETE" ? "b-rts" : "b-settled"}">${esc(a.action_type)}</span></td>
           <td>${esc(a.entity_table)}</td>
           <td class="wrap">${esc(a.change_summary)}</td>
-          <td>${a.sheets_synced ? "✅" : "⏳"}</td>
+          <td>${a.sheets_synced ? "✅" : cfg.mirror_to_sheets ? "⏳" : "—"}</td>
         </tr>`).join("") || `<tr><td colspan="6" style="text-align:center;padding:24px" class="hint">Belum ada riwayat perubahan.</td></tr>`}</tbody>
       </table></div>`;
+
+    $("#btnAuditCfg", body).onclick = () => {
+      openModal("⚙️ Pengaman Disk Audit Log & Kuota Google Sheets", `
+        <div class="form-grid" id="auditCfgForm">
+          <div><label>Batas Maksimal Baris (FIFO)</label><input name="max_rows" type="number" min="50" max="20000" value="${cfg.max_rows}" /><div class="hint" style="font-size:10.5px">Log paling lama otomatis terhapus saat melewati batas.</div></div>
+          <div><label>Retensi Umur Log (Hari)</label><input name="retention_days" type="number" min="1" max="365" value="${cfg.retention_days}" /><div class="hint" style="font-size:10.5px">Hapus otomatis log yang lebih tua dari X hari.</div></div>
+          <div class="full"><label class="conn-check"><input type="checkbox" name="store_payload_diff" ${cfg.store_payload_diff ? "checked" : ""} /><span>Simpan detail JSON <code>before_data / after_data</code> (Matikan untuk hemat disk PostgreSQL secara drastis)</span></label></div>
+          <div class="full" style="border-top:1px solid var(--border);padding-top:10px;margin-top:2px"><b>📗 Pembatasan Kuota Google Sheets (Tab <code>audit_logs</code>)</b></div>
+          <div class="full"><label class="conn-check"><input type="checkbox" name="mirror_to_sheets" ${cfg.mirror_to_sheets ? "checked" : ""} /><span>Aktifkan Sync Audit Log ke Tab <code>audit_logs</code> Google Sheets (Matikan untuk menghemat kuota API &amp; sel Google Sheet)</span></label></div>
+          <div class="full"><label>Batas Baris <code>audit_logs</code> saat Full Re-Sync</label><input name="sheets_max_rows" type="number" min="20" max="2000" value="${cfg.sheets_max_rows}" /></div>
+        </div>`, [
+        { label: "Batal", cls: "btn-secondary", onClick: closeModal },
+        { label: "💾 Simpan Pengaturan", onClick: (btn) => withBtn(btn, async () => {
+          await api("/audit-logs/config", { method: "PUT", body: readForm($("#auditCfgForm")) });
+          toast("Pengaturan Pengaman Disk & Kuota Sheets Audit Log tersimpan.");
+          closeModal();
+          await renderAuditLog(body);
+        }) }
+      ]);
+    };
+
+    $("#btnCleanAudit", body).onclick = (e) => withBtn(e.currentTarget, async () => {
+      const r = await api("/audit-logs/cleanup", { method: "POST", body: {} });
+      toast(`Pembersihan selesai: ${r.deletedByAge || 0} log lama + ${r.trimmedByQuota || 0} log melebihi kuota dihapus.`);
+      await renderAuditLog(body);
+    });
+
+    $("#btnClearAudit", body).onclick = () => confirmDialog("Kosongkan seluruh riwayat Audit Log di database? (Data pesanan, iklan, & keuangan utama TIDAK ikut terhapus)", async () => {
+      await api("/audit-logs/cleanup", { method: "POST", body: { clearAll: true } });
+      toast("Audit Log berhasil dikosongkan.");
+      await renderAuditLog(body);
+    });
   }
 })();

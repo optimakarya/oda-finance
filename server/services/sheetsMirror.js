@@ -319,7 +319,8 @@ async function executeMirrorJob(job) {
     }
   }
 
-  if (job.auditEntry) {
+  const auditCfg = await require("./auditLogService").getAuditLogConfig().catch(() => ({ mirror_to_sheets: false }));
+  if (job.auditEntry && auditCfg.mirror_to_sheets) {
     const auditRow = serializeRecordForTab("audit_logs", job.auditEntry);
     await sheets.spreadsheets.values.append({
       spreadsheetId,
@@ -348,9 +349,13 @@ function pushRecentOp(op) {
 }
 
 function enqueueMirror({ tabName, pgTable, action, recordId, record, auditEntry }) {
+  const auditCfg = require("./auditLogService").getCachedAuditConfig();
+  const effectiveAudit = auditCfg.mirror_to_sheets ? auditEntry : null;
+  if (!tabName && !effectiveAudit) return queuePromise;
+
   syncState.pendingJobs += 1;
   queuePromise = queuePromise
-    .then(() => executeMirrorJob({ tabName, pgTable, action, recordId, record, auditEntry }))
+    .then(() => executeMirrorJob({ tabName, pgTable, action, recordId, record, auditEntry: effectiveAudit }))
     .catch((err) => {
       console.error("[SheetsMirror] Sync error:", err.message);
       syncState.lastError = err.message;
@@ -377,6 +382,7 @@ async function fullResyncAllToSheets(pnlSummaryData = null) {
   const { sheets, spreadsheetId } = clientInfo;
   await ensureTabsExist(sheets, spreadsheetId);
 
+  const auditCfg = await require("./auditLogService").getAuditLogConfig().catch(() => ({ mirror_to_sheets: false, sheets_max_rows: 200 }));
   const tableMappings = [
     { tab: "orders_master", sql: "SELECT * FROM orders ORDER BY order_date DESC, created_at DESC" },
     { tab: "ad_spends", sql: "SELECT * FROM ad_spends ORDER BY spend_date DESC, created_at DESC" },
@@ -385,7 +391,9 @@ async function fullResyncAllToSheets(pnlSummaryData = null) {
     { tab: "products_sku", sql: "SELECT * FROM products_sku ORDER BY sku_code ASC" },
     { tab: "ingredient_hpp_logs", sql: "SELECT * FROM ingredient_hpp_logs ORDER BY effective_date DESC" },
     { tab: "cod_unmatched_shipments", sql: "SELECT * FROM cod_unmatched_shipments ORDER BY last_seen_at DESC" },
-    { tab: "audit_logs", sql: "SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT 1000" }
+    ...(auditCfg.mirror_to_sheets
+      ? [{ tab: "audit_logs", sql: `SELECT * FROM audit_logs ORDER BY created_at DESC LIMIT ${Math.max(20, Number(auditCfg.sheets_max_rows || 200))}` }]
+      : [])
   ];
 
   const summaryCounts = {};
