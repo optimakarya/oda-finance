@@ -31,19 +31,33 @@ function buildPgConfigFromEnv() {
   if (dbUrl && !isPlaceholderUrl(dbUrl)) {
     let parsedHost = "remote";
     let parsedDb = "postgres";
+    let hasSslModeParam = false;
+    let normalizedUrl = dbUrl;
     try {
       const u = new URL(dbUrl);
       parsedHost = u.hostname;
       parsedDb = (u.pathname || "").replace(/^\//, "") || "postgres";
+      const sslMode = (u.searchParams.get("sslmode") || "").toLowerCase();
+      hasSslModeParam = Boolean(sslMode);
+      // Hilangkan SECURITY WARNING pg-connection-string untuk alias 'require'/'prefer'/'verify-ca'
+      if (!sslEnabled && (sslMode === "require" || sslMode === "prefer" || sslMode === "verify-ca")) {
+        u.searchParams.set("sslmode", "verify-full");
+        normalizedUrl = u.toString();
+      }
     } catch (_) {}
+    const poolConfig = {
+      connectionString: normalizedUrl,
+      max: 15,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 8000
+    };
+    if (sslEnabled) {
+      poolConfig.ssl = { rejectUnauthorized: false };
+    } else if (!hasSslModeParam) {
+      poolConfig.ssl = false;
+    }
     return {
-      poolConfig: {
-        connectionString: dbUrl,
-        ssl: sslConfig,
-        max: 15,
-        idleTimeoutMillis: 30000,
-        connectionTimeoutMillis: 8000
-      },
+      poolConfig,
       host: parsedHost,
       database: parsedDb
     };

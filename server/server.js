@@ -64,7 +64,7 @@ if (require.main === module) {
   createApp()
     .then((app) => {
       const host = process.env.HOST || "0.0.0.0";
-      const port = Number(process.env.PORT || 3000);
+      const port = Number(process.env.PORT) || 4100;
       const server = app.listen(port, host, () => {
         const db = getDbStatus();
         const displayHost = host === "0.0.0.0" ? "localhost" : host;
@@ -83,6 +83,15 @@ if (require.main === module) {
         }
       });
 
+      server.on("error", (err) => {
+        if (err && err.code === "EADDRINUSE") {
+          console.error(`❌ Port ${port} sudah digunakan proses lain (EADDRINUSE). Hentikan proses lama pada port ${port} lalu jalankan ulang.`);
+        } else {
+          console.error("❌ HTTP server error:", err);
+        }
+        closePool().finally(() => process.exit(1));
+      });
+
       let shuttingDown = false;
       const gracefulShutdown = async (signal) => {
         if (shuttingDown) return;
@@ -95,6 +104,9 @@ if (require.main === module) {
           console.log("✅ Server & koneksi database ditutup bersih.");
           process.exit(0);
         });
+        if (typeof server.closeIdleConnections === "function") {
+          server.closeIdleConnections();
+        }
       };
 
       process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
