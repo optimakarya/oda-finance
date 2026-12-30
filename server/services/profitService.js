@@ -1,5 +1,6 @@
 const { query } = require("../db/pool");
 const { DEFAULT_SETTINGS } = require("../db/migrate");
+const opexRecurring = require("./opexRecurringService");
 
 async function getSettingsMap() {
   const res = await query("SELECT setting_key, setting_value FROM system_settings");
@@ -373,9 +374,11 @@ async function computePnlReport({ since, until, mode = "order_date" }) {
     [since, until]
   );
 
-  // 4. Query OPEX in range
+  // 4. Auto-ensure recurring monthly OPEX & query OPEX overlapping range [since, until]
+  await opexRecurring.ensureRecurringOpexForRange(since, until);
   const opexRes = await query(
-    `SELECT * FROM opex_expenses WHERE expense_date >= $1 AND expense_date <= $2`,
+    `SELECT * FROM opex_expenses
+     WHERE expense_date <= $2 AND COALESCE(end_date, expense_date) >= $1`,
     [since, until]
   );
 
@@ -581,12 +584,13 @@ async function computePnlReport({ since, until, mode = "order_date" }) {
     buckets.TOTAL.rtsCount += 1;
   }
 
-  // OPEX Expenses (General vs Channel-Specific)
+  // OPEX Expenses (General vs Channel-Specific — Pro-Rata Harian bila memiliki rentang end_date)
   let generalOpex = 0;
   const opexByCategory = {};
   const generalOpexByCategory = {};
   for (const ex of opexRes.rows) {
-    const amt = Number(ex.amount || 0);
+    const amt = opexRecurring.computeProratedOpex(ex, since, until).prorated;
+    if (amt <= 0) continue;
     const alloc = String(ex.allocated_channel || "GENERAL").toUpperCase();
     opexByCategory[ex.category] = (opexByCategory[ex.category] || 0) + amt;
 

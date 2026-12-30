@@ -35,7 +35,8 @@ const TAB_SCHEMAS = {
   ],
   opex_ledger: [
     "id", "expense_date", "category", "allocated_channel", "amount",
-    "payment_account", "description", "admin_code", "updated_at"
+    "payment_account", "description", "admin_code", "updated_at",
+    "end_date", "is_auto_recurring"
   ],
   products_sku: [
     "id", "sku_code", "variant_name", "pack_size", "weight_kg",

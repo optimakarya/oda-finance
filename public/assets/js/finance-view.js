@@ -780,42 +780,183 @@
     }));
   }
 
+  let opexTypeFilter = "ALL";
   async function renderOpexCrud(body) {
-    const { rows } = await api(`/opex?${rangeQS()}`);
+    const data = await api(`/opex?${rangeQS()}`);
+    const rows = data.rows || [];
+    const rules = data.recurringRules || [];
+    const csCommPerOrder = Number(data.csCommissionPerOrder || 0);
+
+    const activeRules = rules.filter((r) => r.is_active);
+    const totalMonthlyRecurring = activeRules.reduce((s, r) => s + Number(r.monthly_amount || 0), 0);
+    const daysInCurrMonth = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate();
+    const estDailyRecurring = Math.round(totalMonthlyRecurring / Math.max(1, daysInCurrMonth));
+    const hasActiveKomisiRule = activeRules.some((r) => r.category === "KOMISI_CS");
+
+    const filteredRows = rows.filter((r) => {
+      if (opexTypeFilter === "AUTO") return Boolean(r.is_auto_recurring);
+      if (opexTypeFilter === "MANUAL") return !r.is_auto_recurring;
+      return true;
+    });
+    const totalProratedPeriod = filteredRows.reduce((s, r) => s + Number(r.prorated_amount ?? r.amount ?? 0), 0);
+
+    const opexCategories = ["GAJI_TETAP", "KOMISI_CS", "SEWA_UTILITAS", "INTERNET_SERVER", "OPERASIONAL_GUDANG", "PAJAK_ADMIN_BANK", "LAINNYA"];
+    const opexAllocOpts = [["GENERAL", "🏢 Umum (Bottom-Line)"], ["WHATSAPP", "💬 WhatsApp"], ["SHOPEE", "🛒 Shopee"], ["TIKTOK", "🎵 TikTok Shop"], ["OTHER", "🏪 Lainnya"]];
+
     const opexFields = [
-      { name: "expense_date", label: "Tanggal", type: "date", value: today() },
-      { name: "category", label: "Kategori", type: "select", options: ["GAJI_TETAP", "KOMISI_CS", "SEWA_UTILITAS", "INTERNET_SERVER", "OPERASIONAL_GUDANG", "PAJAK_ADMIN_BANK", "LAINNYA"] },
-      { name: "allocated_channel", label: "Alokasi Channel", type: "select", options: [["GENERAL", "🏢 Umum (Bottom-Line)"], ["WHATSAPP", "💬 WhatsApp"], ["SHOPEE", "🛒 Shopee"], ["TIKTOK", "🎵 TikTok Shop"], ["OTHER", "🏪 Lainnya"]], render: channelBadge },
-      { name: "amount", label: "Nominal (Rp)", type: "number" },
+      { name: "expense_date", label: "Tanggal Mulai", type: "date", value: today() },
+      { name: "end_date", label: "Tanggal Selesai (Opsional — Sebar Pro-Rata)", type: "date", value: "" },
+      { name: "category", label: "Kategori", type: "select", options: opexCategories },
+      { name: "allocated_channel", label: "Alokasi Channel", type: "select", options: opexAllocOpts, render: channelBadge },
+      { name: "amount", label: "Nominal Total (Rp)", type: "number" },
       { name: "payment_account", label: "Rekening / Kas", placeholder: "BCA Bisnis / Kas Kecil" },
       { name: "description", label: "Keterangan", type: "textarea", full: true }
     ];
-    body.innerHTML = `
-      <div class="section-title" style="margin-top:0">
-        <span>🧾 Buku Kas Pengeluaran Operasional (OPEX)</span>
-        <button class="btn btn-primary" id="btnAddOpex">+ Tambah OPEX</button>
-      </div>
-      <div class="table-wrap"><table>
-        <thead><tr><th>Tanggal</th><th>Kategori</th><th>Alokasi</th><th>Keterangan</th><th>Rekening</th><th class="r">Nominal</th><th>Aksi</th></tr></thead>
-        <tbody>${rows.map((r) => `<tr>
-          <td>${fmtDate(r.expense_date)}</td><td><b>${esc(r.category)}</b></td>
-          <td>${channelBadge(r.allocated_channel)}</td>
-          <td class="wrap">${esc(r.description || "—")}</td><td>${esc(r.payment_account || "—")}</td>
-          <td class="r neg"><b>${rp(r.amount)}</b></td>
-          <td><div class="row-actions">
-            <button class="icon-btn" data-eo="${r.id}">✏️</button>
-            <button class="icon-btn" data-do="${r.id}" style="color:var(--coral)">🗑️</button>
-          </div></td>
-        </tr>`).join("") || `<tr><td colspan="7" style="text-align:center;padding:24px" class="hint">Belum ada pengeluaran OPEX pada periode ini.</td></tr>`}</tbody>
-      </table></div>`;
 
-    const map = Object.fromEntries(rows.map((r) => [r.id, r]));
+    const ruleFields = [
+      { name: "title", label: "Nama Pos Rutin", placeholder: "Contoh: Gaji Tim Packing / Internet Biznet" },
+      { name: "category", label: "Kategori", type: "select", options: opexCategories },
+      { name: "allocated_channel", label: "Alokasi Channel", type: "select", options: opexAllocOpts, render: channelBadge },
+      { name: "monthly_amount", label: "Nominal per Bulan (Rp)", type: "number" },
+      { name: "start_month", label: "Mulai Bulan (YYYY-MM)", placeholder: "2026-12", value: today().slice(0, 7) },
+      { name: "end_month", label: "Sampai Bulan (Opsional)", placeholder: "Kosongkan jika terus aktif" },
+      { name: "payment_account", label: "Rekening / Kas", placeholder: "BCA Bisnis" },
+      { name: "is_active", label: "Status Aturan", type: "checkbox", checkLabel: "Aktif (otomatis dibuat & dibagi rata per hari tiap bulan)", value: true },
+      { name: "description", label: "Catatan", type: "textarea", full: true }
+    ];
+
+    body.innerHTML = `
+      <div class="card panel" style="margin-bottom:14px;border-top:3px solid var(--teal)">
+        <div class="section-title" style="margin-top:0;flex-wrap:wrap;gap:8px">
+          <span>🔄 Pengaturan Pengeluaran Rutin Bulanan (Otomatis Pro-Rata Harian)</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="btn btn-secondary" id="btnSyncRecurringOpex" style="font-size:12px">🔄 Sinkronkan Bulan Ini</button>
+            <button class="btn btn-primary" id="btnAddRecurringOpex">+ Tambah Pos Rutin</button>
+          </div>
+        </div>
+        <p class="hint" style="margin-top:0;margin-bottom:12px;font-size:12px">
+          Pos yang <b>AKTIF</b> otomatis dibuat <b>1 baris/bulan</b> di Buku Kas OPEX dan <b>dibagi rata per hari</b> pada laporan <b>📊 Performa Order</b> &amp; <b>🏦 Kas Sudah Cair</b> agar hari gajian tidak membuat profit hari tersebut minus mendadak.
+        </p>
+
+        ${hasActiveKomisiRule && csCommPerOrder > 0 ? `
+          <div class="error-box" style="margin-bottom:12px;font-size:12px">
+            ⚠️ <b>Info Anti-Dobel Komisi CS:</b> Anda mengaktifkan pos rutin <b>KOMISI_CS</b> sementara tarif Komisi CS per-order WA masih aktif sebesar <b>${rp(csCommPerOrder)}/order DELIVERED</b>. Jika tidak ingin terhitung ganda, ubah Komisi CS per-order menjadi <code>0</code> di <b>⚙️ Master &amp; Pengaturan → Tarif Fee</b>.
+          </div>` : ""}
+
+        <div class="kpi-grid cod-kpi-grid" style="margin-bottom:12px">
+          <div class="card kpi"><div class="kpi-label">📅 Total Rutin Aktif / Bulan</div><div class="kpi-val">${rp(totalMonthlyRecurring)}</div><div class="kpi-sub">${activeRules.length} pos aktif</div></div>
+          <div class="card kpi"><div class="kpi-label">☀️ Estimasi Beban / Hari</div><div class="kpi-val" style="color:var(--teal)">${rp(estDailyRecurring)}</div><div class="kpi-sub">Basis ${daysInCurrMonth} hari bulan ini</div></div>
+          <div class="card kpi"><div class="kpi-label">🧾 Beban OPEX Periode Ini</div><div class="kpi-val neg">${rp(totalProratedPeriod)}</div><div class="kpi-sub">${filteredRows.length} baris (pro-rata terhitung)</div></div>
+        </div>
+
+        <div class="table-wrap"><table>
+          <thead><tr><th>Status</th><th>Nama Pos</th><th>Kategori</th><th>Alokasi</th><th class="r">Nominal / Bulan</th><th class="r">Est. / Hari</th><th>Periode Aktif</th><th>Aksi</th></tr></thead>
+          <tbody>${rules.map((rl) => `<tr>
+            <td><button class="badge ${rl.is_active ? "b-settled" : "b-est"}" style="cursor:pointer;border:0" data-toggle-rule="${rl.id}" title="Klik untuk ON/OFF">${rl.is_active ? "✔ AKTIF" : "⏸ NONAKTIF"}</button></td>
+            <td class="wrap"><b>${esc(rl.title)}</b>${rl.description ? `<div class="hint" style="font-size:11px">${esc(rl.description)}</div>` : ""}</td>
+            <td><b>${esc(rl.category)}</b></td>
+            <td>${channelBadge(rl.allocated_channel)}</td>
+            <td class="r"><b>${rp(rl.monthly_amount)}</b></td>
+            <td class="r hint">${rp(Math.round(Number(rl.monthly_amount || 0) / daysInCurrMonth))}/hr</td>
+            <td><span class="mono" style="font-size:11px">${esc(rl.start_month)} s/d ${esc(rl.end_month || "∞")}</span></td>
+            <td><div class="row-actions">
+              <button class="icon-btn" data-erule="${rl.id}" title="Edit pos rutin">✏️</button>
+              <button class="icon-btn" data-drule="${rl.id}" style="color:var(--coral)" title="Hapus pos rutin">🗑️</button>
+            </div></td>
+          </tr>`).join("") || `<tr><td colspan="8" style="text-align:center;padding:18px" class="hint">Belum ada pos pengeluaran rutin. Klik <b>+ Tambah Pos Rutin</b> untuk Gaji Tetap, Internet, Sewa, atau Komisi CS bulanan.</td></tr>`}</tbody>
+        </table></div>
+      </div>
+
+      <div class="card panel">
+        <div class="section-title" style="margin-top:0;flex-wrap:wrap;gap:8px">
+          <span>🧾 Buku Kas Pengeluaran Operasional (OPEX)</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <select id="opexTypeSel" style="max-width:170px">
+              <option value="ALL" ${opexTypeFilter === "ALL" ? "selected" : ""}>Semua OPEX (${rows.length})</option>
+              <option value="AUTO" ${opexTypeFilter === "AUTO" ? "selected" : ""}>🔄 Auto-Rutin</option>
+              <option value="MANUAL" ${opexTypeFilter === "MANUAL" ? "selected" : ""}>✍️ Manual</option>
+            </select>
+            <button class="btn btn-primary" id="btnAddOpex">+ Tambah OPEX Manual</button>
+          </div>
+        </div>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Rentang Tanggal</th><th>Kategori</th><th>Alokasi</th><th>Keterangan</th><th class="r">Nominal Penuh</th><th class="r">Beban / Hari</th><th class="r">Beban Periode Ini</th><th>Aksi</th></tr></thead>
+          <tbody>${filteredRows.map((r) => {
+            const sd = fmtDate(r.expense_date);
+            const ed = r.end_date ? fmtDate(r.end_date) : sd;
+            const isMulti = ed !== sd;
+            return `<tr>
+              <td class="wrap"><b>${sd}</b>${isMulti ? `<div class="hint" style="font-size:10.5px">s/d ${ed} (${r.total_days || 1} hr)</div>` : ""}</td>
+              <td class="wrap"><b>${esc(r.category)}</b><div>${r.is_auto_recurring ? `<span class="badge b-ch" style="font-size:9.5px">🔄 Rutin</span>` : `<span class="badge b-est" style="font-size:9.5px">✍️ Manual</span>`} ${r.is_manual_override ? `<span class="badge b-unv" style="font-size:9.5px">✏️ Override</span>` : ""}</div></td>
+              <td>${channelBadge(r.allocated_channel)}</td>
+              <td class="wrap">${esc(r.description || "—")}<div class="hint" style="font-size:10.5px">${esc(r.payment_account || "")}</div></td>
+              <td class="r">${rp(r.amount)}</td>
+              <td class="r hint">${rp(r.daily_amount ?? r.amount)}/hr</td>
+              <td class="r neg"><b>${rp(r.prorated_amount ?? r.amount)}</b>${isMulti ? `<div class="hint" style="font-size:10px">${r.inter_days || 0}/${r.total_days || 1} hr</div>` : ""}</td>
+              <td><div class="row-actions">
+                <button class="icon-btn" data-eo="${r.id}">✏️</button>
+                <button class="icon-btn" data-do="${r.id}" style="color:var(--coral)">🗑️</button>
+              </div></td>
+            </tr>`;
+          }).join("") || `<tr><td colspan="8" style="text-align:center;padding:24px" class="hint">Belum ada pengeluaran OPEX pada periode ini.</td></tr>`}</tbody>
+        </table></div>
+      </div>`;
+
+    const ruleMap = Object.fromEntries(rules.map((r) => [r.id, r]));
+    const rowMap = Object.fromEntries(rows.map((r) => [r.id, r]));
+
+    $("#opexTypeSel", body).onchange = (e) => { opexTypeFilter = e.target.value; renderOpexCrud(body); };
+    $("#btnSyncRecurringOpex", body).onclick = (e) => withBtn(e.currentTarget, async () => {
+      const r = await api("/opex/recurring/sync", { method: "POST", body: {} });
+      toast(r.created > 0 ? `${r.created} pos OPEX rutin bulan ini berhasil dibuat.` : "Semua pos OPEX rutin bulan ini sudah lengkap.");
+      await renderOpexCrud(body);
+    });
+
+    $("#btnAddRecurringOpex", body).onclick = () => openModal("Tambah Pos Pengeluaran Rutin", formFields(ruleFields), [
+      { label: "Batal", cls: "btn-secondary", onClick: closeModal },
+      { label: "💾 Simpan Pos Rutin", onClick: (btn) => withBtn(btn, async () => {
+        await api("/opex/recurring", { method: "POST", body: readForm($("#modalBody")) });
+        toast("Pos rutin tersimpan & otomatis aktif untuk bulan ini.");
+        closeModal();
+        await renderOpexCrud(body);
+      }) }
+    ]);
+
+    $$("[data-toggle-rule]", body).forEach((b) => b.onclick = () => withBtn(b, async () => {
+      const rl = ruleMap[b.dataset.toggleRule];
+      await api(`/opex/recurring/${rl.id}`, { method: "PUT", body: { is_active: !rl.is_active } });
+      toast(`Aturan "${rl.title}" ${!rl.is_active ? "diaktifkan" : "dinonaktifkan"}.`);
+      await renderOpexCrud(body);
+    }));
+
+    $$("[data-erule]", body).forEach((b) => b.onclick = () => {
+      const rl = ruleMap[b.dataset.erule];
+      openModal(`Edit Pos Rutin — ${rl.title}`, formFields(ruleFields, rl), [
+        { label: "Batal", cls: "btn-secondary", onClick: closeModal },
+        { label: "💾 Simpan Perubahan", onClick: (btn) => withBtn(btn, async () => {
+          await api(`/opex/recurring/${rl.id}`, { method: "PUT", body: readForm($("#modalBody")) });
+          toast("Pos rutin diperbarui & disinkronkan ke bulan berjalan.");
+          closeModal();
+          await renderOpexCrud(body);
+        }) }
+      ]);
+    });
+
+    $$("[data-drule]", body).forEach((b) => b.onclick = () => {
+      const rl = ruleMap[b.dataset.drule];
+      confirmDialog(`Hapus pos rutin "${rl.title}"? (Catatan bulan-bulan sebelumnya di Buku Kas OPEX tetap aman & tidak terhapus)`, async () => {
+        await api(`/opex/recurring/${rl.id}`, { method: "DELETE" });
+        toast("Pos rutin dihapus.");
+        await renderOpexCrud(body);
+      });
+    });
+
     $("#btnAddOpex", body).onclick = () => openModal("Tambah Pengeluaran OPEX", formFields(opexFields), [
       { label: "Batal", cls: "btn-secondary", onClick: closeModal },
       { label: "💾 Simpan", onClick: (btn) => withBtn(btn, async () => { await api("/opex", { method: "POST", body: readForm($("#modalBody")) }); toast("OPEX tersimpan."); closeModal(); await renderOpexCrud(body); }) }
     ]);
     $$("[data-eo]", body).forEach((b) => b.onclick = () => {
-      const r = map[b.dataset.eo];
+      const r = rowMap[b.dataset.eo];
       openModal("Edit OPEX", formFields(opexFields, r), [
         { label: "Batal", cls: "btn-secondary", onClick: closeModal },
         { label: "💾 Simpan", onClick: (btn) => withBtn(btn, async () => { await api(`/opex/${r.id}`, { method: "PUT", body: readForm($("#modalBody")) }); toast("OPEX diperbarui."); closeModal(); await renderOpexCrud(body); }) }

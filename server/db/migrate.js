@@ -179,7 +179,13 @@ async function migrateAndSeed() {
     `ALTER TABLE orders ADD COLUMN IF NOT EXISTS tracking_updated_at TIMESTAMPTZ`,
     `CREATE INDEX IF NOT EXISTS idx_orders_wa ON orders(customer_wa)`,
     `CREATE INDEX IF NOT EXISTS idx_orders_resi ON orders(resi_number)`,
-    `CREATE INDEX IF NOT EXISTS idx_orders_mengantar_id ON orders(mengantar_order_id)`
+    `CREATE INDEX IF NOT EXISTS idx_orders_mengantar_id ON orders(mengantar_order_id)`,
+    `ALTER TABLE opex_expenses ADD COLUMN IF NOT EXISTS end_date DATE`,
+    `ALTER TABLE opex_expenses ADD COLUMN IF NOT EXISTS recurring_rule_id UUID`,
+    `ALTER TABLE opex_expenses ADD COLUMN IF NOT EXISTS recurring_month VARCHAR(7)`,
+    `ALTER TABLE opex_expenses ADD COLUMN IF NOT EXISTS is_auto_recurring BOOLEAN NOT NULL DEFAULT FALSE`,
+    `ALTER TABLE opex_expenses ADD COLUMN IF NOT EXISTS is_manual_override BOOLEAN NOT NULL DEFAULT FALSE`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS uq_opex_rule_month ON opex_expenses(recurring_rule_id, recurring_month) WHERE recurring_rule_id IS NOT NULL`
   ];
   for (const migSql of incrementalMigrations) {
     try {

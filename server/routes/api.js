@@ -17,6 +17,7 @@ const n8n = require("../services/n8nWebhook");
 const codWebhook = require("../services/codWebhookService");
 const mengantar = require("../services/mengantarService");
 const auditLogSvc = require("../services/auditLogService");
+const opexRecurring = require("../services/opexRecurringService");
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
@@ -805,14 +806,40 @@ router.delete("/returns/:id", requirePermission("finance"), wrap(async (req, res
   res.json({ success: true });
 }));
 
-const OPEX_COLS = ["expense_date", "category", "allocated_channel", "amount", "payment_account", "description"];
+const OPEX_COLS = ["expense_date", "end_date", "category", "allocated_channel", "amount", "payment_account", "description"];
 router.get("/opex", requirePermission("finance"), wrap(async (req, res) => {
   const { since, until } = dateRange(req);
-  res.json({ rows: (await query("SELECT * FROM opex_expenses WHERE expense_date >= $1 AND expense_date <= $2 ORDER BY expense_date DESC, created_at DESC", [since, until])).rows });
+  await opexRecurring.ensureRecurringOpexForRange(since, until, req.user);
+  const [expRes, recurringRules, settings] = await Promise.all([
+    query(
+      `SELECT * FROM opex_expenses
+       WHERE expense_date <= $2 AND COALESCE(end_date, expense_date) >= $1
+       ORDER BY is_auto_recurring DESC, expense_date DESC, created_at DESC`,
+      [since, until]
+    ),
+    opexRecurring.listRecurringRules(),
+    getSettingsMap()
+  ]);
+  const rows = expRes.rows.map((r) => {
+    const pr = opexRecurring.computeProratedOpex(r, since, until);
+    return {
+      ...r,
+      daily_amount: pr.dailyAmount,
+      prorated_amount: pr.prorated,
+      total_days: pr.totalDays,
+      inter_days: pr.interDays
+    };
+  });
+  res.json({
+    rows,
+    recurringRules,
+    csCommissionPerOrder: Number(settings.operational_costs?.cs_commission_wa_delivered || 0)
+  });
 }));
 router.post("/opex", requirePermission("finance"), wrap(async (req, res) => {
   const row = pickColumns(req.body || {}, OPEX_COLS);
   row.expense_date = row.expense_date || today();
+  if (row.end_date && row.end_date < row.expense_date) row.end_date = row.expense_date;
   row.amount = Number(row.amount || 0);
   row.allocated_channel = String(row.allocated_channel || "GENERAL").toUpperCase();
   if (!VALID_OPEX_CHANNELS.has(row.allocated_channel)) {
@@ -822,19 +849,44 @@ router.post("/opex", requirePermission("finance"), wrap(async (req, res) => {
   res.status(201).json({ row: await createRecord("opex_expenses", row, req.user, `Tambah OPEX ${row.category} Rp${row.amount.toLocaleString("id-ID")}`) });
 }));
 router.put("/opex/:id", requirePermission("finance"), wrap(async (req, res) => {
+  const existing = (await query("SELECT * FROM opex_expenses WHERE id = $1", [req.params.id])).rows[0];
+  if (!existing) return res.status(404).json({ error: "Catatan OPEX tidak ditemukan." });
   const row = pickColumns(req.body || {}, OPEX_COLS);
   if (row.amount !== undefined) row.amount = Number(row.amount || 0);
+  if (row.end_date && (row.expense_date || existing.expense_date)) {
+    const startRef = row.expense_date || String(existing.expense_date).slice(0, 10);
+    if (row.end_date < startRef) row.end_date = startRef;
+  }
   if (row.allocated_channel !== undefined) {
     row.allocated_channel = String(row.allocated_channel || "GENERAL").toUpperCase();
     if (!VALID_OPEX_CHANNELS.has(row.allocated_channel)) {
       return res.status(400).json({ error: `Alokasi channel OPEX '${row.allocated_channel}' tidak valid.` });
     }
   }
+  if (existing.is_auto_recurring) row.is_manual_override = true;
   res.json({ row: await updateRecord("opex_expenses", req.params.id, row, req.user) });
 }));
 router.delete("/opex/:id", requirePermission("finance"), wrap(async (req, res) => {
   await deleteRecord("opex_expenses", req.params.id, req.user);
   res.json({ success: true });
+}));
+
+router.get("/opex/recurring", requirePermission("finance"), wrap(async (req, res) => {
+  res.json({ rows: await opexRecurring.listRecurringRules() });
+}));
+router.post("/opex/recurring", requirePermission("finance"), wrap(async (req, res) => {
+  res.status(201).json({ row: await opexRecurring.createRecurringRule(req.body || {}, req.user) });
+}));
+router.put("/opex/recurring/:id", requirePermission("finance"), wrap(async (req, res) => {
+  res.json({ row: await opexRecurring.updateRecurringRule(req.params.id, req.body || {}, req.user) });
+}));
+router.delete("/opex/recurring/:id", requirePermission("finance"), wrap(async (req, res) => {
+  res.json(await opexRecurring.deleteRecurringRule(req.params.id, req.user));
+}));
+router.post("/opex/recurring/sync", requirePermission("finance"), wrap(async (req, res) => {
+  const since = req.body?.since || `${today().slice(0, 7)}-01`;
+  const until = req.body?.until || today();
+  res.json({ success: true, ...(await opexRecurring.ensureRecurringOpexForRange(since, until, req.user)) });
 }));
 
 const SKU_COLS = ["sku_code", "variant_name", "pack_size", "weight_kg", "default_price", "hpp_product", "hpp_packaging", "effective_from", "is_active"];

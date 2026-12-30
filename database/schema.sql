@@ -165,14 +165,35 @@ CREATE INDEX IF NOT EXISTS idx_returns_date ON returns_rts(return_date);
 CREATE INDEX IF NOT EXISTS idx_returns_channel ON returns_rts(parent_channel);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_returns_order ON returns_rts(order_id) WHERE order_id IS NOT NULL;
 
+CREATE TABLE IF NOT EXISTS opex_recurring_rules (
+    id UUID PRIMARY KEY,
+    title VARCHAR(120) NOT NULL,
+    category VARCHAR(60) NOT NULL,
+    allocated_channel VARCHAR(30) NOT NULL DEFAULT 'GENERAL',
+    monthly_amount NUMERIC(15,2) NOT NULL DEFAULT 0,
+    payment_account VARCHAR(80),
+    description TEXT,
+    start_month VARCHAR(7) NOT NULL DEFAULT '2020-01',
+    end_month VARCHAR(7),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    admin_code VARCHAR(50),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS opex_expenses (
     id UUID PRIMARY KEY,
     expense_date DATE NOT NULL,
+    end_date DATE,
     category VARCHAR(60) NOT NULL,
     allocated_channel VARCHAR(30) NOT NULL DEFAULT 'GENERAL', -- GENERAL, WHATSAPP, SHOPEE, TIKTOK, OTHER
     amount NUMERIC(15,2) NOT NULL DEFAULT 0,
     payment_account VARCHAR(80),
     description TEXT,
+    recurring_rule_id UUID,
+    recurring_month VARCHAR(7),
+    is_auto_recurring BOOLEAN NOT NULL DEFAULT FALSE,
+    is_manual_override BOOLEAN NOT NULL DEFAULT FALSE,
     admin_code VARCHAR(50),
     sheets_synced_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
