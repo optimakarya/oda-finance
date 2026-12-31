@@ -106,13 +106,6 @@
         <div class="cod-webhook-bar">
           <div style="flex:1;min-width:260px">
             <div class="hint" style="font-size:11px;margin-bottom:4px">
-              <b>URL Webhook Langsung Mengantar</b> (mendukung <code>x-signature</code> &amp; <code>x-timestamp</code>, otomatis <code>GET ?order_id=...</code>)
-            </div>
-            <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px">
-              <input id="codMengantarUrlBox" class="mono" readonly value="${esc(mengantarWebhookUrl)}" style="font-size:11.5px;padding:7px 10px" />
-              <button class="btn btn-secondary" id="btnCopyMengantarUrl" style="white-space:nowrap;padding:7px 11px;font-size:12px">📋 Copy Mengantar</button>
-            </div>
-            <div class="hint" style="font-size:11px;margin-bottom:4px">
               <b>URL Webhook n8n</b> (menerima JSON lengkap / ringkas via token secret)
             </div>
             <div style="display:flex;gap:6px;align-items:center">
@@ -184,10 +177,6 @@
       <div id="codSubBody"></div>
     `;
 
-    $("#btnCopyMengantarUrl", body).onclick = () => {
-      navigator.clipboard?.writeText(mengantarWebhookUrl);
-      toast("URL Webhook Langsung Mengantar disalin! Tempel di dashboard Mengantar.");
-    };
     $("#btnCopyWebhookUrl", body).onclick = () => {
       navigator.clipboard?.writeText(webhookUrl);
       toast("URL Webhook n8n disalin! Tempel ke node HTTP Request di n8n.");
@@ -237,6 +226,15 @@
           <div><label>Tidak Update Resi &gt; (Hari)</label><input name="stale_tracking_gt_days" type="number" min="1" max="90" value="${staleGt}" /><div class="hint" style="font-size:10.5px">Default: 5 (ON GOING tanpa update &gt; ${staleGt} hr)</div></div>
           <div><label>Rentang Hari Pencocokan WA (hari)</label><input name="match_window_days" type="number" min="7" max="180" value="${config.match_window_days || 45}" /></div>
 
+          <div class="full" style="border-top:1px solid var(--border);padding-top:10px;margin-top:2px"><b>🔗 URL Webhook Langsung Mengantar</b></div>
+          <div class="full">
+            <label>Endpoint Webhook Mengantar (mendukung <code>x-signature</code> &amp; <code>x-timestamp</code>, otomatis <code>GET ?order_id=...</code>)</label>
+            <div style="display:flex;gap:6px;align-items:center">
+              <input id="codMengantarUrlBox" class="mono" readonly value="${esc(mengantarWebhookUrl)}" style="font-size:11.5px;padding:7px 10px" />
+              <button type="button" class="btn btn-secondary" id="btnCopyMengantarUrl" style="white-space:nowrap;padding:7px 11px;font-size:12px">📋 Copy Mengantar</button>
+            </div>
+          </div>
+
           ${can("users") ? `
           <div class="full" style="border-top:1px solid var(--border);padding-top:10px;margin-top:2px"><b>🔗 Kredensial API Mengantar &amp; Keamanan Webhook (Khusus Owner)</b></div>
           <div class="full"><label>MENGANTAR API KEY ${mengantarConfigured ? "(✔ Tersimpan)" : "(Belum diisi)"}</label><input name="mengantarApiKey" type="password" placeholder="Kosongkan jika tidak ingin mengubah API Key Mengantar..." /></div>
@@ -270,6 +268,13 @@
         }) }
       ]);
       const mb = $("#modalBody");
+      const btnCopyMengantar = $("#btnCopyMengantarUrl", mb);
+      if (btnCopyMengantar) {
+        btnCopyMengantar.onclick = () => {
+          navigator.clipboard?.writeText(mengantarWebhookUrl);
+          toast("URL Webhook Langsung Mengantar disalin! Tempel di dashboard Mengantar.");
+        };
+      }
       const btnGen = $("#btnGenSecret", mb);
       if (btnGen) btnGen.onclick = () => { $("#inpCodSecret", mb).value = genSecret(); };
       $$("[data-pick-mode]", mb).forEach((card) => {
